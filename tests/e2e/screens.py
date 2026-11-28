@@ -64,12 +64,70 @@ def nothing(_: object) -> None:
     pass
 
 
+# --- multiplayer (docs/multiplayer.md §8): each screen as the server's MatchView would bring it back after a reload ---
+
+MATCH_ID = "7b0c5a0e-3d2f-4c1e-9a77-1f6e2b9d8c40"
+MATCH_PLAYERS = ["Tester", "Mira", "Jonas", "Ada"]
+
+
+def match_view(state: str, **fields: object) -> dict:
+    view = {"match_id": MATCH_ID, "players": MATCH_PLAYERS, "starts_in_ms": None, "ends_in_ms": None, "word1": None,
+            "word2": None, "pct": None, "locked": [], "found": [], "showcase": None, "vote": None, **fields}
+    return {"state": state, "queue": None, "match": view}
+
+
+def queued(api: FakeApi) -> None:
+    api.match_view = {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 110_000}, "match": None}
+
+
+def match_found(api: FakeApi) -> None:
+    api.match_view = match_view("forming")
+
+
+def board(**fields: object) -> dict:
+    """GARDEN × SUMMER some way into a match: two words found, their tiles used, others worn down."""
+    pct = [[100] * 6 for _ in range(6)]
+    for (row, col), value in {(4, 0): 50, (5, 1): 50, (4, 5): 75, (5, 4): 25, (0, 2): 75, (2, 3): 50}.items():
+        pct[row][col] = value
+    return {"ends_in_ms": 150_000, "word1": "GARDEN", "word2": "SUMMER", "pct": pct, "locked": [[4, 0], [5, 1], [4, 3]],
+            "found": ["GEAR", "DEER"], "showcase": "GEAR", **fields}
+
+
+def running(api: FakeApi) -> None:
+    api.match_view = match_view("running", **board())
+
+
+def voting(api: FakeApi) -> None:
+    candidates = [{"id": "c1", "word": "NEARER"}, {"id": "c2", "word": "RERUNS"}, {"id": "c3", "word": "GENRES"}]
+    api.match_view = match_view("voting", **board(vote={"ends_in_ms": 25_000, "candidates": candidates, "voted": False}))
+
+
+def results(api: FakeApi) -> None:
+    def player(place: int, nickname: str, words: list[str], showcase: tuple[str, int, int] | None) -> dict:
+        word_score = sum((len(w) // 2) ** 2 for w in words)
+        bonus = showcase[2] if showcase else 0
+        return {"place": place, "nickname": nickname, "score": word_score + bonus, "word_score": word_score,
+                "showcase": {"word": showcase[0], "votes": showcase[1], "bonus": bonus} if showcase else None,
+                "words": [{"word": w, "points": (len(w) // 2) ** 2} for w in words]}
+    api.match_results = {
+        "match_id": MATCH_ID, "word1": "GARDEN", "word2": "SUMMER", "total_words": 9,
+        "players": [
+            player(1, "Mira", ["NEARER", "RERUNS", "DEER"], ("NEARER", 8, 6)),
+            player(2, "Tester", ["GEAR", "DEER"], ("GEAR", 5, 3)),
+            player(3, "Jonas", ["GENRES"], ("GENRES", 3, 1)),
+            player(4, "Ada", ["RUNE"], None),
+        ],
+        "missed_words": ["DEARER", "AMAM", "NEAR"],
+    }
+
+
 @dataclass(frozen=True)
 class State:
     ready: str                                    # shown once the state is reached
     setup: Callable[[FakeApi], None] = nothing
     act: Callable[[Page], None] = nothing
     paused: bool = False                          # the page clock is stopped
+    path: str = "/"                               # what the page is opened with
 
 
 def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
@@ -97,6 +155,11 @@ STATES = {
                      act=lambda page: page.locator(SEL.format("past-answers-over")).click()),
     "boards": State(f'{SEL.format("boards-rows")} tr', setup=lambda api: setattr(api, "board", long_board(25)),
                     act=lambda page: page.locator(SEL.format("boards-open")).click()),
+    "lobby-queue": State(SEL.format("lobby-cancel"), setup=queued),
+    "lobby-found": State(f'{SEL.format("lobby-players")} li', setup=match_found),
+    "match": State("#m-grid .tile", setup=running),
+    "vote": State(f'{SEL.format("vote-cands")} li', setup=voting),
+    "results": State(f'{SEL.format("res-players")} li', setup=results, path=f"/#match/{MATCH_ID}"),
     "boards-you": State(f'{SEL.format("stats-you")} [data-stat]', setup=lambda api: daily(api, over=True), act=open_you),
 }
 
@@ -107,9 +170,10 @@ def reach(page: Page, base_url: str, lex: Lexicon, state: State) -> FakeApi:
     state.setup(api)
     page.route("**/api/**", api.handle)
     page.clock.install(time=NOW)
-    page.goto(base_url + "/")
+    page.goto(base_url + state.path)
     expect(page.locator("#screen-loading")).to_be_hidden()
-    if api.nickname is not None:  # the streak badge comes with its own request: wait until it has landed
+    solo = api.match_view is None and api.match_results is None  # a match screen never loads the solo game
+    if api.nickname is not None and solo:  # the streak badge comes with its own request: wait until it has landed
         page.locator(f'{SEL.format("boards-open")}[data-streak]').wait_for(state="attached")
     state.act(page)
     page.locator(state.ready).first.wait_for()

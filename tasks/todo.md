@@ -760,8 +760,15 @@ Built with a threshold of 5 players (`RARITY_MIN_PLAYERS`), a first value for th
 
 ### U5: Design pass for the multiplayer screens
 **Description:** Lobby, match, vote and results took the Toy Blocks look by rule and have had no design pass of their own (open since M6). First add them to the shots helper and to the desktop baseline states, then review them on the Claude Design canvas with the owner and apply the result.
+
+Step one is done (2026-11-29): the test fake answers the match routes from a MatchView, so `lobby-queue`, `lobby-found`, `match`, `vote` and `results` are states like the solo screens, in the shots helper and in both desktop baselines. The review with the owner is open. What the first look showed, to bring to it:
+- Match, desktop: the hint in the word well is cut to "Click tiles"; the Showcase word button takes its room.
+- Match: the value labels ("75%") sit on the tile's lower edge and stick out of it on phones.
+- Match, phones: Submit drops to a row of its own under Showcase word and Clear.
+- Vote: three word buttons and three slots at the top, then an empty screen.
+- Results: the fourth player is cut at the fold with nothing to say the list scrolls.
 **Acceptance criteria:**
-- [ ] `scripts.mobile_shots --list` shows the five multiplayer screens
+- [x] `scripts.mobile_shots --list` shows the five multiplayer screens
 - [ ] The approved artboards are linked in docs/multiplayer.md
 
 **Dependencies:** none · **Files:** tests/e2e/screens.py, scripts/mobile_shots.py, web/css/app.css, docs/multiplayer.md, baselines · **Scope:** M

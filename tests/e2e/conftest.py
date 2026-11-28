@@ -54,6 +54,8 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    match_view: dict | None = None   # the MatchView of a queue or match the player is in (docs/multiplayer.md §6.4)
+    match_results: dict | None = None  # the results of the match a "#match/<id>" link names
     players: int | None = None       # a closed day's player count: the answers then carry a share per word
     rarest: dict | None = None       # the statistics' rarest find
     saved: tuple[str, str] | None = None  # (nickname, recovery code) of a player to bring back
@@ -138,7 +140,15 @@ class FakeApi:
         if request.method == "GET" and path == "/api/games/current":
             return route.fulfill(json={"game": None})
         if request.method == "GET" and path == "/api/match/current":  # boot asks, to resume a match after a reload
-            return route.fulfill(json={"state": "idle", "queue": None, "match": None})
+            return route.fulfill(json=self.match_view or {"state": "idle", "queue": None, "match": None})
+        if request.method == "GET" and path == "/api/match/stream":
+            if self.match_view is None:
+                return route.fulfill(status=204)
+            # one snapshot, then the response ends; "retry" keeps EventSource from asking again for ten minutes
+            body = f"retry: 600000\nevent: snapshot\ndata: {json.dumps(self.match_view)}\n\n"
+            return route.fulfill(status=200, content_type="text/event-stream", body=body)
+        if request.method == "GET" and re.fullmatch(r"/api/match/[0-9a-f-]{36}/results", path) and self.match_results:
+            return route.fulfill(json=self.match_results)
         if request.method == "POST" and path == "/api/games":
             return route.fulfill(status=201, json=self.state())
         if request.method == "POST" and path.endswith("/submit"):

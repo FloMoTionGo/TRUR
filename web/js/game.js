@@ -133,8 +133,19 @@ function flashRank() {
 
 function render() {
   for (const tile of grid.querySelectorAll(".tile")) {
+    // The pick order (U3): a small number in the tile's corner, drawn by CSS from data-order, so a picked
+    // tile differs from a source letter by more than its shape. The tile's name stays its two letters;
+    // screen readers get the order as a description of the pressed tile.
+    const order = isSelected(Number(tile.dataset.row), Number(tile.dataset.col)) + 1;
+    if (order) {
+      tile.dataset.order = String(order);
+      tile.setAttribute("aria-description", `pick ${order} of ${selection.length}`);
+    } else {
+      delete tile.dataset.order;
+      tile.removeAttribute("aria-description");
+    }
     if (tile.dataset.state === "rejected") continue;
-    const on = isSelected(Number(tile.dataset.row), Number(tile.dataset.col)) >= 0;
+    const on = order > 0;
     tile.dataset.state = on ? "selected" : "default";
     tile.setAttribute("aria-pressed", String(on));
     tile.disabled = game.game_over;

@@ -708,9 +708,11 @@ Built with a first proposal for the names and shares: Apprentice, Builder, Craft
 
 ### U3: Selected tiles readable without colour
 **Description:** Since the Toy Blocks restyle a selected tile and the source letters share one orange and differ only in shape. Show the pick order as a small number in the corner of each selected tile (the Newsprint mock had this). It also helps to follow long words. On tiles under 36 px the number is left out, as the multiplayer value labels are.
+
+Built for the solo game's grid; the multiplayer grid keeps its corner for the value labels. The number is drawn by CSS from `data-order`, with empty alt text.
 **Acceptance criteria:**
-- [ ] The number is decoration: the tile's accessible name stays its two letters, with the order in the pressed state's label
-- [ ] The desktop baseline is updated in the same commit, naming this change
+- [x] The number is decoration: the tile's accessible name stays its two letters, with the order in the pressed tile's description ("pick 2 of 3", `aria-description`)
+- [x] The desktop baseline needed no update: it measures elements, and the number is a pseudo-element. Two browser tests check the drawn number in its place (shown, renumbered when a tile is taken back, left out on small tiles)
 
 **Dependencies:** none · **Files:** web/js/game.js, web/js/grid.js, web/css/app.css, baselines · **Scope:** S
 

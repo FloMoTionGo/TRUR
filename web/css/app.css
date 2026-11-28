@@ -250,6 +250,22 @@ button:disabled { cursor: default; }
   box-shadow: 0 1px 0 var(--orange-edge);
   transform: translateY(calc(var(--depth) - 1px));
 }
+/* the pick order in the corner of a picked tile (U3); left out on tiles under 36 px, as the multiplayer
+   value labels are */
+#grid .tile { position: relative; }
+#grid .tile[data-order]::after {
+  content: attr(data-order);
+  content: attr(data-order) / ""; /* empty alt text: decoration, so the tile's name stays its two letters */
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+#grid[data-dense="true"] .tile::after { display: none; }
 .tile[data-state="rejected"] {
   background: var(--red);
   color: var(--on-red);
@@ -838,6 +854,12 @@ html:has(dialog[open]) { overflow: hidden; }
     transform: translateY(calc(var(--depth) - 1px));
   }
   .tile[data-state="rejected"]::before { background: var(--red); box-shadow: 0 var(--depth) 0 var(--red-edge); }
+  /* the pick order sits on the drawn tile, half a gap in, and goes down with it when picked */
+  #grid .tile[data-order]::after {
+    top: calc(var(--gap) / 2 + 4px);
+    right: calc(var(--gap) / 2 + 6px);
+    transform: translateY(calc(var(--depth) - 1px));
+  }
   .tile:focus-visible { outline-offset: calc(var(--gap) / -2); }
   /* press feedback moves only the drawn tile: moving the button would let a press near its edge end on
      the neighbour, and the browser then fires no click at all */

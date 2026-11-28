@@ -1,5 +1,6 @@
 """E2E flows (docs/test-strategy.md §5) on the live server; only flow 9 keeps its mocked API."""
 
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -551,4 +552,40 @@ def test_a_game_without_ranks_shows_no_rank(page: Page, live_server, fake_api, c
     play(page, GE, AR)
     expect(page.locator(SEL.format("score"))).to_have_text("4")
     expect(page.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found.")
+    assert console_errors == []
+
+
+# --- the pick order on picked tiles (U3) ---
+
+# the drawn number: '"1"' from content '"1" / ""' (the empty alt text keeps it out of the tile's name)
+AFTER = "(el) => { const s = getComputedStyle(el, '::after'); return s.display === 'none' ? null : s.content.split(' / ')[0]; }"
+
+
+def test_picked_tiles_show_their_order_and_keep_their_name(game_page: Page) -> None:
+    ge, ar = tile(game_page, GE), tile(game_page, AR)
+    assert ge.evaluate(AFTER) == "none"  # nothing drawn on a tile that isn't picked
+    ge.click()
+    ar.click()
+    assert (ge.evaluate(AFTER), ar.evaluate(AFTER)) == ('"1"', '"2"')
+    expect(game_page.get_by_role("button", name="GE", exact=True, pressed=True)).to_have_count(1)  # the name is still the two letters
+    expect(ge).to_have_attribute("aria-description", "pick 1 of 2")
+    expect(ar).to_have_attribute("aria-description", "pick 2 of 2")
+
+    ge.click()  # taking the first one back moves the second up
+    assert (ge.evaluate(AFTER), ar.evaluate(AFTER)) == ("none", '"1"')
+    expect(ge).not_to_have_attribute("aria-description", re.compile(".*"))
+    expect(ar).to_have_attribute("aria-description", "pick 1 of 1")
+    game_page.locator(SEL.format("clear")).click()
+    expect(game_page.locator(".tile[data-order]")).to_have_count(0)
+
+
+def test_small_tiles_leave_the_pick_order_out(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.word1, fake_api.word2 = "ABCDEFGHIJ", "KLMNOPQRST"  # 10 × 10: tiles under 36 px
+    page.goto(live_server.base_url + "/")
+    first = tile(page, (0, 0))
+    first.click()
+    expect(page.locator("#grid")).to_have_attribute("data-dense", "true")
+    expect(first).to_have_attribute("data-order", "1")
+    assert first.evaluate(AFTER) is None
+    expect(first).to_have_attribute("aria-description", "pick 1 of 1")  # still told to screen readers
     assert console_errors == []

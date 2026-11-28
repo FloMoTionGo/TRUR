@@ -673,6 +673,7 @@ def test_p8_4_flows_2_and_4_by_touch(new_context, playwright, live_server, devic
     page.locator("#nick").fill("Tester")
     press(page.get_by_role("button", name="Play"))
     page.locator(".tile").first.wait_for()
+    press(page.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
     for rc in (GE, AR):  # flow 2
         press(tile(page, *rc))
@@ -701,6 +702,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     phone.locator("#nick").fill("Tester")
     press(phone.get_by_role("button", name="Play"))
     phone.locator(".tile").first.wait_for()
+    press(phone.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
     for rc in (GE, AR):
         press(tile(phone, *rc))
@@ -834,3 +836,24 @@ def test_l2_share_opens_the_share_sheet_from_a_44_px_button(phone: Page, live_se
     text = phone.evaluate("window.__shared.text")
     assert text.startswith("TRUR daily · Sun 11 Oct\n25 points · 1 of ") and "▮▮▮▮▮" in text and "DEMOCRATIC" not in text
     expect(phone.locator(SEL.format("toast"))).to_be_hidden()  # the sheet is its own feedback
+
+
+# --- U1: how to play ---
+
+def test_u1_the_rules_fit_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex)
+    s = snapshot(phone, opener=SEL.format("help-open"))
+    left, top, right, bottom = s["named"]["opener"]["rect"]
+    assert l2(s) == [] and l3(s) == [] and right - left >= 44 - 0.5 and bottom - top >= 44 - 0.5
+    press(phone.locator(SEL.format("help-open")))
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        assert l1(snapshot(phone)) == [], width
+        box = phone.evaluate("""() => { const d = document.getElementById("help"); const r = d.getBoundingClientRect();
+          return { rect: [r.left, r.top, r.right, r.bottom], wide: d.scrollWidth <= d.clientWidth, top: d.scrollTop }; }""")
+        assert box["rect"][0] >= 0 and box["rect"][2] <= width and box["rect"][1] >= 0, width
+        assert box["rect"][3] <= phone_device.height and box["wide"] and box["top"] == 0, width  # it opens at its first step
+    done = phone.locator(SEL.format("help-done"))
+    done.scroll_into_view_if_needed()
+    press(done)
+    expect(phone.locator("#help")).to_be_hidden()

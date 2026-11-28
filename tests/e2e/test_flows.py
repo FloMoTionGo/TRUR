@@ -447,3 +447,60 @@ def test_share_says_so_when_the_clipboard_refuses(page: Page, live_server, fake_
     page.goto(live_server.base_url + "/")
     page.locator(SEL.format("share")).click()
     expect(page.locator("#toast-title")).to_have_text("Couldn’t share")
+
+
+# --- how to play (U1) ---
+
+# Tab may pass through the browser's own controls (then <body> has focus), never through the page behind
+HELP_FOCUS = "() => { const a = document.activeElement; return a === document.body || document.getElementById('help').contains(a); }"
+
+
+def test_a_new_player_sees_the_rules_once_and_a_returning_one_never(page: Page, live_server, console_errors) -> None:
+    page.goto(live_server.base_url + "/")
+    expect(page.locator("#help")).to_be_hidden()  # not over the nickname prompt
+    page.locator("#nick").fill("Tester")
+    page.get_by_role("button", name="Play").click()
+    rules = page.locator("#help")
+    expect(rules).to_be_visible()
+    expect(rules.get_by_role("heading", name="How to play")).to_be_visible()
+    expect(rules.locator(".help-steps li")).to_have_count(3)
+    expect(rules.locator("img")).to_have_count(0)  # the pictures are the real tile styles
+    assert page.evaluate("document.getElementById('help').matches(':modal')")
+    page.locator(SEL.format("help-done")).click()
+    expect(rules).to_be_hidden()
+    expect(page.locator(".tile")).to_have_count(36)
+
+    page.reload()
+    expect(page.locator(".tile")).to_have_count(36)
+    expect(rules).to_be_hidden()
+    page.evaluate("localStorage.clear()")  # even without the mark: only the nickname flow shows it unasked
+    page.reload()
+    expect(page.locator(".tile")).to_have_count(36)
+    expect(rules).to_be_hidden()
+    assert console_errors == []
+
+
+def test_the_question_mark_opens_the_rules_and_escape_returns_to_it(game_page: Page) -> None:
+    opener, rules = game_page.locator(SEL.format("help-open")), game_page.locator("#help")
+    expect(opener).to_have_attribute("aria-label", "How to play")
+    opener.click()
+    expect(rules).to_be_visible()
+    for _ in range(6):  # focus never reaches the page behind the dialog
+        game_page.keyboard.press("Tab")
+        assert game_page.evaluate(HELP_FOCUS)
+    game_page.keyboard.press("Escape")
+    expect(rules).to_be_hidden()
+    expect(opener).to_be_focused()
+
+    opener.click()
+    game_page.locator(SEL.format("help-close")).click()
+    expect(rules).to_be_hidden()
+    expect(opener).to_be_focused()
+    opener.click()
+    game_page.mouse.click(5, 5)  # the backdrop
+    expect(rules).to_be_hidden()
+
+    play(game_page, GE, AR)  # the game is as it was
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    game_page.locator(SEL.format("end")).click()
+    expect(opener).to_be_hidden()  # the "?" belongs to the game's action area

@@ -2,6 +2,7 @@
 
 import { api, ApiError } from "./api.js";
 import { notify, startGame } from "./game.js";
+import { showHelpOnce } from "./help.js";
 import { leaveMatch, openMatch, resumeMatch } from "./match.js";
 import { showScreen, showStatus } from "./screens.js";
 
@@ -59,6 +60,7 @@ function askNickname() {
     try {
       await api.register(input.value.trim());
       await play();
+      showHelpOnce(); // a new player's first game starts with the rules
     } catch (err) {
       error.textContent = err instanceof ApiError ? err.message : "Something went wrong.";
       error.hidden = false;

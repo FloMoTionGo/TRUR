@@ -682,11 +682,13 @@ Built with two small changes: the date line carries the weekday ("Sun 11 Oct", a
 **Dependencies:** T31 · **Files:** web/js/share.js, web/js/game.js, web/index.html, web/css/app.css, tests/e2e/test_flows.py · **Scope:** S
 
 ### U1: First-visit "How to play"
-**Description:** The rule a newcomer has to get is that a tile is its column letter plus its row letter, and a word is a chain of tiles. Three steps, each one picture and one sentence, using the logo's own example (T U across, R R down, tiles TR and UR): (1) how a tile gets its two letters, (2) pick tiles in order to spell a word, (3) longer words score more: tiles squared, and three wrong tries end the game. Shown once after the nickname screen, remembered in `localStorage`, and reachable from a "?" button in the header.
+**Description:** The rule a newcomer has to get is that a tile is its column letter plus its row letter, and a word is a chain of tiles. Three steps, each one picture and one sentence, using the logo's own example (T U across, R R down, tiles TR and UR): (1) how a tile gets its two letters, (2) pick tiles in order to spell a word, (3) longer words score more: tiles squared, and three wrong tries end the game. Shown once after the nickname screen, remembered in `localStorage`, and reachable from a "?" button in the game's action area, left of End.
+
+The "?" is not in the header as first planned: the phone header has no room for another button (see "Where 'How to play' opens" in docs/plan.md; the owner hasn't confirmed this yet). A last line under the three steps says how the daily is won.
 **Acceptance criteria:**
-- [ ] It is a `<dialog>` like the found sheet: focus is trapped, Escape closes it, focus returns to the button
-- [ ] The pictures are the real tile styles, not images, so both themes work
-- [ ] A returning player never sees it unasked
+- [x] It is a `<dialog>` like the found sheet: focus is trapped, Escape closes it, focus returns to the button
+- [x] The pictures are the real tile styles, not images, so both themes work (the nickname screen's logo grid at a smaller size)
+- [x] A returning player never sees it unasked: only the nickname flow opens it, so clearing `localStorage` doesn't bring it back
 
 **Dependencies:** none · **Files:** web/index.html, web/js/help.js, web/js/main.js, web/css/app.css, tests/e2e/test_flows.py, baselines · **Scope:** M
 

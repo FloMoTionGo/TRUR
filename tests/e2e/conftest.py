@@ -205,6 +205,7 @@ def register(page: Page, nickname: str = "Tester") -> None:
     page.locator("#nick").fill(nickname)
     page.get_by_role("button", name="Play").click()
     page.locator('[data-testid="grid"] .tile').first.wait_for()
+    page.locator('[data-testid="help-done"]').click()  # a new player's first game opens with the rules (U1)
 
 
 @pytest.fixture

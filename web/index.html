@@ -109,6 +109,7 @@
         <span id="chips"></span>
         <span class="preview" id="preview" data-empty="true">Click tiles to build a word</span>
       </div>
+      <button type="button" class="icon-button help-open" data-testid="help-open" aria-label="How to play" aria-haspopup="dialog">?</button>
       <button type="button" class="button" data-testid="end">End</button>
       <button type="button" class="button" data-testid="clear">Clear</button>
       <button type="button" class="button button-primary" data-testid="submit">Submit</button>
@@ -305,6 +306,46 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
+</dialog>
+<dialog class="help" id="help" aria-labelledby="help-title">
+  <div class="help-top">
+    <h2 class="help-title" id="help-title">How to play</h2>
+    <button type="button" class="sheet-close" data-testid="help-close" data-help-close aria-label="Close" autofocus>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <ol class="help-steps">
+    <li>
+      <div class="logo-full help-grid" role="img" aria-label="A small grid: T and U across the top, R and R down the side. The tile under T and beside the first R reads TR.">
+        <span></span><span class="head">T</span><span class="head">U</span>
+        <span class="head">R</span><span class="logo-tile on">TR</span><span class="logo-tile">UR</span>
+        <span class="head">R</span><span class="logo-tile">TR</span><span class="logo-tile">UR</span>
+      </div>
+      <p><strong>Every tile is two letters.</strong> The letter above its column comes first, then the letter beside its row: T and R make TR.</p>
+    </li>
+    <li>
+      <div class="help-pic">
+        <div class="logo-full help-grid" role="img" aria-label="The same grid with two tiles picked: TR in the first row, then UR in the second.">
+          <span></span><span class="head">T</span><span class="head">U</span>
+        <span class="head">R</span><span class="logo-tile on">TR</span><span class="logo-tile">UR</span>
+        <span class="head">R</span><span class="logo-tile">TR</span><span class="logo-tile on">UR</span>
+        </div>
+        <div class="help-word" aria-hidden="true"><span class="help-chip">TR</span><span class="help-chip">UR</span><span class="help-preview">→ TRUR</span></div>
+      </div>
+      <p><strong>Pick tiles in order to spell a word.</strong> Their letters join up: TR, then UR, reads TRUR. Any tile, any order, each tile once.</p>
+    </li>
+    <li>
+      <div class="help-pic help-score" role="img" aria-label="2 tiles score 4 points, 3 tiles 9, 5 tiles 25. Three dots stand for three tries.">
+        <span class="help-pts"><span>2 tiles</span><b>4</b></span>
+        <span class="help-pts"><span>3 tiles</span><b>9</b></span>
+        <span class="help-pts"><span>5 tiles</span><b>25</b></span>
+        <span class="tries"><span class="dot" data-full="true"></span><span class="dot" data-full="true"></span><span class="dot" data-full="false"></span></span>
+      </div>
+      <p><strong>Longer words score more.</strong> A word scores its number of tiles, squared. A word that isn’t in the dictionary costs a try, and the third one ends the game.</p>
+    </li>
+  </ol>
+  <p class="help-daily">In the daily everyone gets the same two words. Find a word of 10 or more letters to win the day.</p>
+  <button type="button" class="button button-primary" data-testid="help-done" data-help-close>Got it</button>
 </dialog>
 </body>
 </html>

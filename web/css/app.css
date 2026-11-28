@@ -360,7 +360,7 @@ button:disabled { cursor: default; }
   border-radius: 16px;
 }
 #chips { display: flex; gap: 6px; }
-.chip {
+.chip, .help-chip {
   padding: 3px 7px;
   font-family: var(--font-tile);
   font-weight: 600;
@@ -656,6 +656,43 @@ button:disabled { cursor: default; }
 .sheet-close svg { width: 22px; height: 22px; }
 .sheet .found { width: auto; margin: 0; flex: 1 1 auto; min-height: 0; border-radius: 0; }
 html:has(dialog[open]) { overflow: hidden; }
+
+/* --- how to play (U1): a centred <dialog>; its pictures are the logo's own tiles, so both themes work --- */
+.help-open { flex: none; width: 44px; height: 44px; font-size: 20px; font-weight: 700; }
+.help {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100svh - 24px);
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ground);
+  color: var(--ink);
+  border: 2px solid var(--frame);
+  border-radius: 24px;
+}
+.help[open] { display: flex; flex-direction: column; gap: 14px; }
+.help::backdrop { background: rgba(0, 0, 0, .45); }
+.help-top { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.help-title { margin: 0; font-size: 24px; }
+.help-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.help-steps li { display: flex; align-items: center; gap: 14px; padding: 10px 12px; background: var(--panel); border-radius: 18px; }
+.help-steps p { margin: 0; flex: 1; font-size: 14px; line-height: 1.4; }
+.help-steps strong { display: block; font-size: 15px; }
+.help-pic { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+/* the nickname screen's logo grid at a third of its size */
+.help-grid { flex: none; grid-template-columns: 18px 34px 34px; grid-template-rows: 18px 34px 34px; gap: 5px; padding: 0 0 4px; }
+.help-grid .head { width: 18px; height: 18px; font-size: 12px; }
+.help-grid .logo-tile { width: 34px; height: 34px; font-size: 13px; letter-spacing: 0; border-radius: 10px; box-shadow: 0 3px 0 var(--tile-edge); }
+.help-grid .logo-tile.on { box-shadow: 0 3px 0 var(--orange-edge); }
+.help-word { display: flex; align-items: center; gap: 4px; }
+.help-word .help-chip { font-size: 11px; padding: 2px 5px; }
+.help-preview { margin-left: 2px; font-family: var(--font-tile); font-weight: 600; font-size: 12px; white-space: nowrap; }
+.help-score { width: 101px; align-items: stretch; gap: 5px; }
+.help-pts { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 2px 8px; background: var(--ground); border-radius: 999px; font-size: 12px; }
+.help-pts b { min-width: 26px; padding: 1px 5px; text-align: center; background: var(--orange); color: var(--on-orange); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.help-score .tries { justify-content: center; padding-top: 3px; }
+.help-daily { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.help .button { align-self: flex-end; min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
 
 /* === phones, portrait (docs/mobile.md §4–§6); every viewport of at least 640 × 640 is unchanged ===
@@ -822,6 +859,10 @@ html:has(dialog[open]) { overflow: hidden; }
   #screen-game .preview { margin-left: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
   #screen-game .solution .button { min-height: 48px; }
   #screen-game [data-testid="end"] { padding: 0 10px; font-size: 13px; }
+  #screen-game .help-open { height: 48px; width: 48px; }
+  /* how to play: each picture above its sentence, so the text keeps a readable line */
+  .help { padding: 12px 14px 16px; }
+  .help-steps li { flex-direction: column; align-items: center; gap: 8px; text-align: center; }
   #screen-game [data-testid="submit"] { flex: 1; }
 
   /* toast (P8, mobile.md §6.5): docked over the action area and never over the grid, so it is compact;

@@ -8,6 +8,8 @@ const MODE_SCREENS = new Set(["game", "over", "lobby", "results"]);
 
 export function showScreen(name) {
   closeSheet(); // a screen change never leaves the found sheet open over it
+  const help = document.getElementById("help");
+  if (help.open) help.close(); // nor the rules
   for (const screen of SCREENS) {
     document.getElementById(`screen-${screen}`).hidden = screen !== name;
   }

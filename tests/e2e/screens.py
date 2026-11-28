@@ -83,6 +83,7 @@ STATES = {
     "rejected-toast": State(SEL.format("toast"), act=lambda page: submit_paused(page, *GSAS), paused=True),
     "duplicate-toast": State(SEL.format("toast"), setup=lambda api: api.found.append("GEAR"),
                              act=lambda page: submit_paused(page, GE, AR), paused=True),
+    "help": State(SEL.format("help-done"), act=lambda page: page.locator(SEL.format("help-open")).click()),
     "game-5x5": State(".tile", setup=shape("GREAT", "SUMMR")),
     "game-10x10": State(".tile", setup=shape("ABCDEFGHIJ", "KLMNOPQRST")),
     "daily-won": State(SEL.format("won"), setup=daily),

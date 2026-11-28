@@ -718,9 +718,11 @@ Built for the solo game's grid; the multiplayer grid keeps its corner for the va
 
 ### U2: Feedback when a word lands
 **Description:** An accepted word's tiles pop once in pick order (about 300 ms in all), and the score counts up to its new value. A rank (L3) or a daily win gets one short burst of small blocks from the banner. On phones a 10 ms vibration on accept and a longer one on reject, where `navigator.vibrate` exists. All motion is off under reduced motion. No sound.
+
+Built in `web/js/effects.js`. A daily win throws its blocks from the won banner; a rank from the rank block, or from the Found button on phones, where the rank lives in the sheet. A word that brings both gets one burst, the win's. Under reduced motion the vibration is off too. On phones only the drawn tile pops, never the button, so its hit area stays put.
 **Acceptance criteria:**
-- [ ] Under `prefers-reduced-motion` nothing moves, checked as the rejected shake is today
-- [ ] The animation never delays the next tap: tiles are selectable while it runs
+- [x] Under `prefers-reduced-motion` nothing moves, checked as the rejected shake is today (no pop, no blocks, the score is set once, no vibration)
+- [x] The animation never delays the next tap: tiles are selectable while it runs (a test picks a popping tile, with mouse and by touch)
 
 **Dependencies:** none (the rank burst needs L3) · **Files:** web/js/game.js, web/css/app.css, tests/e2e/test_mobile.py · **Scope:** S
 

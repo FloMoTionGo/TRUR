@@ -3,6 +3,7 @@
 
 import { api, ApiError } from "./api.js";
 import { addDays, dayLabel, showAnswers, showBoards } from "./boards.js";
+import { burst, buzz, popTiles, setCount } from "./effects.js";
 import { logEvent } from "./events.js";
 import { buildGrid, fitGrid, observeGrid, PHONE_QUERY } from "./grid.js";
 import { showScreen } from "./screens.js";
@@ -32,6 +33,7 @@ let busy = false;
 let toastTimer = 0;
 let flashTimer = 0;
 let rankTimer = 0;
+let landed = false;       // a word was just accepted: the score counts up to its new value
 let wonDismissed = false; // phones can dismiss the won banner to get its room back for the grid
 let streakFor = null;     // the game the header's streak badge was last loaded for
 let nextTimer = 0;        // the countdown to the next daily on the game-over screen
@@ -164,7 +166,7 @@ function render() {
   foundList.replaceChildren(...game.found.map((f) => wordItem(f.word, f.points)));
   setText(byTestId("counter"), `Found ${game.found_count} of ${game.total_words}`);
   setText(byTestId("found-open").firstElementChild, `Found ${game.found_count} of ${game.total_words}`);
-  byTestId("score").textContent = String(game.score);
+  setCount(byTestId("score"), game.score, landed);
   renderRank();
   const tries = byTestId("tries");
   tries.setAttribute("aria-label", `${game.tries_left} of 3 tries left`);
@@ -242,11 +244,13 @@ clearButton.addEventListener("click", () => {
 submitButton.addEventListener("click", async () => {
   if (busy || !game || selection.length < 2) return;
   const tiles = selection;
+  let cheer = null; // what a burst of blocks comes from, once the screen is drawn again
   busy = true;
   render();
   try {
     const result = await api.submit(game.game_id, tiles);
     const rankBefore = rank().at;
+    const wonBefore = isWon();
     Object.assign(game, {
       score: result.score, tries_left: result.tries_left, found_count: result.found_count,
       total_words: result.total_words, won: result.won, game_over: result.game_over,
@@ -258,6 +262,11 @@ submitButton.addEventListener("click", async () => {
       const up = reached.at > rankBefore;
       flashFound(result.points, up ? reached.name : "");
       if (up) flashRank();
+      landed = true;
+      popTiles(tiles.map(([row, col]) => grid.querySelector(`.tile[data-row="${row}"][data-col="${col}"]`)));
+      buzz("accepted");
+      if (isWon() && !wonBefore) cheer = () => byTestId("won");
+      else if (up) cheer = () => (rankBox.checkVisibility() ? rankBox : foundOpen); // phones keep the rank in the sheet
       if (game.mode === "daily" && result.found_count === 1) loadStats(); // the day's first word counts for the streak
       // one announcement for the word and the rank: a second one would cut the first short
       announce("status", `${result.word}, ${result.points} points. ${result.found_count} of ${result.total_words} found.`
@@ -268,6 +277,7 @@ submitButton.addEventListener("click", async () => {
       showToast("rejected", `${result.word} isn’t in the dictionary`,
         `Words are checked against the Canadian English dictionary. ${triesText(result.tries_left)}`,
         "Every word alternates a column letter and a row letter, so it always has an even number of letters.");
+      buzz("rejected");
       await flashRejected(tiles);
     }
   } catch (err) {
@@ -283,8 +293,10 @@ submitButton.addEventListener("click", async () => {
     selection = [];
     busy = false;
     render();
+    landed = false;
   }
   if (game.game_over) showGameOver();
+  else if (cheer) burst(cheer());
 });
 
 byTestId("end").addEventListener("click", async () => {

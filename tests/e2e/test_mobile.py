@@ -858,3 +858,54 @@ def test_u1_the_rules_fit_down_to_320_px(phone: Page, live_server, lex: Lexicon,
     done.scroll_into_view_if_needed()
     press(done)
     expect(phone.locator("#help")).to_be_hidden()
+
+
+# --- U2: feedback when a word lands ---
+
+ANIMS = """() => { const t = document.querySelector('.tile[data-row="4"][data-col="0"]');
+  return [getComputedStyle(t).animationName, getComputedStyle(t, "::before").animationName]; }"""
+BUZZ = "navigator.vibrate = (pattern) => { (window.__buzz = window.__buzz || []).push(pattern); return true; };"
+
+
+def test_u2_an_accepted_word_pops_buzzes_and_never_blocks_the_next_tap(phone: Page, live_server, lex: Lexicon) -> None:
+    phone.add_init_script(BUZZ)
+    open_page(phone, live_server, lex)
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(tile(phone, *GE)).to_have_attribute("data-pop", "a")
+    assert phone.evaluate(ANIMS) == ["none", "pop-a"]  # on phones only the drawn tile moves, never the button
+    press(tile(phone, *GE))  # while it pops: the tile takes the tap
+    expect(tile(phone, *GE)).to_have_attribute("data-state", "selected")
+    expect(phone.locator(".burst span")).to_have_count(12)  # GEAR reaches the first rank
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+    assert phone.evaluate("window.__buzz") == [10]
+    expect(phone.locator(".burst")).to_have_count(0)  # the blocks are gone within a second
+    expect(tile(phone, *GE)).not_to_have_attribute("data-pop", re.compile(".*"))
+
+    press(phone.locator(SEL.format("clear")))
+    for rc in ((0, 0), (0, 1)):  # GSAS, not a word
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("toast"))).to_be_visible()
+    assert phone.evaluate("window.__buzz") == [10, [30, 40, 30]]
+
+
+def test_u2_under_reduced_motion_nothing_moves(phone: Page, live_server, lex: Lexicon) -> None:
+    phone.emulate_media(reduced_motion="reduce")
+    phone.add_init_script(BUZZ)
+    open_page(phone, live_server, lex)
+    phone.evaluate("""() => { window.__scores = [];
+      new MutationObserver(() => window.__scores.push(document.querySelector('[data-testid="score"]').textContent))
+        .observe(document.querySelector('[data-testid="score"]'), { childList: true, characterData: true, subtree: true }); }""")
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+    assert phone.evaluate("window.__scores") == ["4"]  # set once, not counted up
+    expect(phone.locator(".tile[data-pop]")).to_have_count(0)
+    expect(phone.locator(".burst")).to_have_count(0)
+    assert phone.evaluate("window.__buzz") is None
+    # and the styles agree, should a pop be asked for anyway
+    phone.evaluate("""() => { document.querySelector('.tile[data-row="4"][data-col="0"]').dataset.pop = "a"; }""")
+    assert phone.evaluate(ANIMS) == ["none", "none"]

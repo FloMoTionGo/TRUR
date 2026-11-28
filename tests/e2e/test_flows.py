@@ -589,3 +589,40 @@ def test_small_tiles_leave_the_pick_order_out(page: Page, live_server, fake_api,
     assert first.evaluate(AFTER) is None
     expect(first).to_have_attribute("aria-description", "pick 1 of 1")  # still told to screen readers
     assert console_errors == []
+
+
+# --- feedback when a word lands (U2) ---
+
+def test_an_accepted_word_pops_its_tiles_and_counts_the_score_up(game_page: Page) -> None:
+    game_page.evaluate("""() => { window.__scores = [];
+      new MutationObserver(() => window.__scores.push(Number(document.querySelector('[data-testid="score"]').textContent)))
+        .observe(document.querySelector('[data-testid="score"]'), { childList: true, characterData: true, subtree: true }); }""")
+    play(game_page, GE, AR)
+    expect(tile(game_page, GE)).to_have_attribute("data-pop", "a")
+    assert game_page.evaluate("getComputedStyle(document.querySelector('.tile[data-pop]')).animationName") == "pop-a"
+    delays = [tile(game_page, rc).evaluate("(el) => el.style.getPropertyValue('--pop-delay')") for rc in (GE, AR)]
+    assert delays == ["0ms", "40ms"]  # in pick order
+    tile(game_page, AR).click()  # selectable while it pops
+    expect(tile(game_page, AR)).to_have_attribute("data-state", "selected")
+    expect(game_page.locator(".burst span")).to_have_count(12)  # the first rank, from the rank block
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    scores = game_page.evaluate("window.__scores")
+    assert scores == sorted(scores) and scores[-1] == 4 and len(scores) > 1  # it counts up, never down
+    expect(game_page.locator(".burst")).to_have_count(0)
+    expect(game_page.locator(".tile[data-pop]")).to_have_count(0)
+
+    game_page.locator(SEL.format("clear")).click()
+    play(game_page, NE, AR)  # no new rank: no blocks
+    expect(game_page.locator(SEL.format("score"))).to_have_text("8")
+    expect(game_page.locator(".burst")).to_have_count(0)
+
+
+def test_a_daily_win_throws_blocks_from_the_won_banner(game_page: Page) -> None:
+    open_daily(game_page)
+    play(game_page, *DEMOCRATIC)
+    expect(game_page.locator(SEL.format("won"))).to_be_visible()
+    expect(game_page.locator(".burst")).to_have_count(1)  # one burst for the win, not a second for the rank
+    box = game_page.locator(SEL.format("won")).bounding_box()
+    tops = game_page.locator(".burst span").evaluate_all("(els) => els.map((el) => parseFloat(el.style.getPropertyValue('--y')))")
+    app_top = game_page.locator("#app").bounding_box()["y"]
+    assert all(box["y"] <= app_top + y <= box["y"] + box["height"] for y in tops)

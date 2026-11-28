@@ -266,6 +266,35 @@ button:disabled { cursor: default; }
   font-variant-numeric: tabular-nums;
 }
 #grid[data-dense="true"] .tile::after { display: none; }
+/* an accepted word's tiles pop in pick order (U2, js/effects.js). `scale` leaves the picked tile's
+   transform alone, and the tile stays an ordinary button while it pops */
+#grid .tile[data-pop="a"] { animation: pop-a 180ms ease-out var(--pop-delay, 0ms) backwards; }
+#grid .tile[data-pop="b"] { animation: pop-b 180ms ease-out var(--pop-delay, 0ms) backwards; }
+@keyframes pop-a { 45% { scale: 1.14; } }
+@keyframes pop-b { 45% { scale: 1.14; } }
+/* a rank or a daily win throws a few small blocks from its banner; the layer takes no clicks */
+.burst { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.burst span {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 9px;
+  height: 9px;
+  background: var(--orange);
+  border-radius: 3px;
+  box-shadow: 0 2px 0 var(--orange-edge);
+  animation: burst-fly 700ms ease-out forwards;
+}
+.burst span:nth-child(odd) { background: var(--tile); box-shadow: 0 2px 0 var(--tile-edge); }
+@keyframes burst-fly {
+  from { translate: 0 0; rotate: 0deg; opacity: 1; }
+  60% { opacity: 1; }
+  to { translate: var(--dx) var(--dy); rotate: var(--turn); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #grid .tile[data-pop], #grid .tile[data-pop]::before { animation: none; }
+  .burst { display: none; }
+}
 .tile[data-state="rejected"] {
   background: var(--red);
   color: var(--on-red);
@@ -854,6 +883,11 @@ html:has(dialog[open]) { overflow: hidden; }
     transform: translateY(calc(var(--depth) - 1px));
   }
   .tile[data-state="rejected"]::before { background: var(--red); box-shadow: 0 var(--depth) 0 var(--red-edge); }
+  /* the pop moves only the drawn tile, like the press feedback: the button's hit area stays put */
+  #grid .tile[data-pop="a"], #grid .tile[data-pop="b"] { animation: none; }
+  #grid .tile[data-pop="a"]::before { animation: pop-a 180ms ease-out var(--pop-delay, 0ms) backwards; }
+  #grid .tile[data-pop="b"]::before { animation: pop-b 180ms ease-out var(--pop-delay, 0ms) backwards; }
+  @media (prefers-reduced-motion: reduce) { #grid .tile[data-pop]::before { animation: none; } }
   /* the pick order sits on the drawn tile, half a gap in, and goes down with it when picked */
   #grid .tile[data-order]::after {
     top: calc(var(--gap) / 2 + 4px);

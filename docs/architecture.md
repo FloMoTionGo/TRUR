@@ -54,6 +54,7 @@ TRUR/
 │  ├─ js/grid.js           grid render + sizing (fixed on desktop, measured on phones), shared with match.js (mobile.md §5)
 │  ├─ js/sheet.js          <dialog> bottom sheet for phones: found list, End confirm (mobile.md §6.3–6.4)
 │  ├─ js/boards.js         monthly + daily boards with the "You" tab, past answers view
+│  ├─ js/effects.js        feedback when a word lands: tile pop, score count-up, block burst, phone buzz; all off under reduced motion
 │  ├─ js/help.js           "How to play" <dialog>: once after the nickname screen, and from the "?" in the action area
 │  ├─ js/share.js          a daily result as text without spoilers; share sheet on touch, clipboard elsewhere
 │  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge

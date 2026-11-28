@@ -13,7 +13,7 @@ import re
 import sqlite3
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from typing import Annotated, Literal
 
@@ -284,7 +284,10 @@ def parse_day(raw: str) -> date:
 @router.get("/api/daily/{day}/answers")
 def answers(day: str, request: Request, conn: Conn, lex: Lex, now: Now) -> dict:
     player = auth.user_for_token(conn, request.cookies.get(auth.COOKIE))  # optional: adds the caller's finds
-    return daily.daily_answers(conn, lex, player["id"] if player else None, parse_day(day), now.date())
+    return daily.daily_answers(
+        conn, lex, player["id"] if player else None, parse_day(day), now.date(),
+        request.app.state.rarity, request.app.state.settings.rarity_min_players,
+    )
 
 
 _MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
@@ -329,12 +332,15 @@ def daily_board(
 
 
 @router.get("/api/users/me/stats")
-def my_stats(player: Player, conn_ro: ConnRo, now: Now) -> dict:
+def my_stats(request: Request, player: Player, conn_ro: ConnRo, s: Cfg, now: Now) -> dict:
     """The caller's own daily record. Like every route it takes no user id, so it can't show another's (S2).
 
     `server_time` lets the page count down to the next daily without trusting the device's clock.
     """
-    return {**stats.daily_stats(conn_ro, player["id"], now.date()), "server_time": db.iso(now)}
+    today = now.date()
+    since = today - timedelta(days=stats.RECENT_DAYS - 1)  # the days the panel shows
+    rarest = daily.rarest_found(conn_ro, request.app.state.rarity, player["id"], today, since, s.rarity_min_players)
+    return {**stats.daily_stats(conn_ro, player["id"], today), "rarest": rarest, "server_time": db.iso(now)}
 
 
 @router.post("/api/events", status_code=204, dependencies=POST)

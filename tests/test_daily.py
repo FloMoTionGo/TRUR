@@ -568,3 +568,119 @@ def test_no_route_leaks_todays_unfound_words(player: Player, client: TestClient,
             public = yesterday if "2026-10-10" in str(r.url) else set()
             words = set(re.findall(r"[A-Z]{4,}", r.text))
             assert not (words & unfound) - public, (method, path)
+
+
+# --- how rare each word was (todo L5) ---
+
+DEER = [[4, 2], [2, 1]]            # DE ER
+DEARER = [[4, 2], [2, 5], [3, 1]]  # DE AR ER
+NEXT_DAY = datetime(2026, 10, 12, tzinfo=timezone.utc)
+
+
+def play_daily(player: Player, clock: FakeClock, finds: dict[str, list[list]]) -> dict[str, TestClient]:
+    """Each named player finds the given words in the 2026-10-11 daily; then the day is over."""
+    clients = {}
+    for name, words in finds.items():
+        clients[name] = c = player(name)
+        game = start_daily(c)
+        for tiles in words:
+            assert submit(c, game, tiles).json()["status"] == "accepted"
+    clock.set(NEXT_DAY)
+    return clients
+
+
+FIVE = {"Alice": [DEER, DEMOCRATIC], "Bob": [DEER, DEMOCRATIC], "Cleo": [DEER], "Dora": [DEER], "Emma": [DEER]}
+
+
+def shares(body: dict) -> dict[str, int | None]:
+    return {w["word"]: w.get("share") for w in body["words"]}
+
+
+def test_answers_say_what_share_of_the_days_players_found_each_word(player: Player, clock: FakeClock) -> None:
+    clients = play_daily(player, clock, FIVE)
+    body = clients["Alice"].get(answers_url("2026-10-11")).json()
+    assert body["players"] == 5
+    assert shares(body) == {"DEMOCRATICLO": 0, "DEMOCRATIC": 40, "DEARER": 0, "DEER": 100}
+    assert set(body["words"][0]) == {"word", "points", "share"}  # a share and nothing about who
+
+
+def test_below_the_player_threshold_no_share_is_sent_at_all(player: Player, clock: FakeClock, client: TestClient) -> None:
+    four = {name: words for name, words in FIVE.items() if name != "Emma"}
+    clients = play_daily(player, clock, four)
+    for c in (clients["Alice"], client):
+        r = c.get(answers_url("2026-10-11"))
+        body = r.json()
+        assert "players" not in body and all(set(w) == {"word", "points"} for w in body["words"])
+        assert "share" not in r.text
+    assert "players" not in client.get(answers_url("2026-10-10")).json()  # a day nobody played
+
+
+def test_a_player_who_found_no_word_is_not_one_of_the_days_players(player: Player, clock: FakeClock) -> None:
+    clients = play_daily(player, clock, {**{n: w for n, w in FIVE.items() if n != "Emma"}, "Emma": []})
+    assert "players" not in clients["Alice"].get(answers_url("2026-10-11")).json()  # four, not five
+
+
+def test_hidden_players_and_flagged_games_are_left_out_of_the_shares(player: Player, clock: FakeClock, db_path: Path) -> None:
+    extra = {**FIVE, "Finn": [DEARER], "Gus": [DEARER, DEMOCRATIC]}
+    clients = play_daily(player, clock, extra)
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.execute("UPDATE users SET hidden = 1 WHERE nickname = 'Finn'")
+        conn.execute("UPDATE games SET flagged = 1 WHERE user_id = (SELECT id FROM users WHERE nickname = 'Gus')")
+    conn.close()
+    body = clients["Alice"].get(answers_url("2026-10-11")).json()
+    assert body["players"] == 5  # as with the five alone
+    assert shares(body) == {"DEMOCRATICLO": 0, "DEMOCRATIC": 40, "DEARER": 0, "DEER": 100}
+
+
+def test_a_days_rarity_is_counted_once_and_then_cached(player: Player, clock: FakeClock, db_path: Path) -> None:
+    play_daily(player, clock, FIVE)
+    cache = daily.RarityCache()
+    conn = db.connect(db_path)
+    seen: list[str] = []
+    conn.set_trace_callback(seen.append)
+    try:
+        first = cache.get(conn, date(2026, 10, 11))
+        counted = len(seen)
+        assert counted == 1 and "GROUP BY s.word" in seen[0]
+        assert cache.get(conn, date(2026, 10, 11)) is first and len(seen) == counted  # no second query
+        assert first == daily.Rarity(5, {"DEER": 5, "DEMOCRATIC": 2})
+        cache.get(conn, date(2026, 10, 10))
+        assert len(seen) == counted + 1  # another day is counted on its own
+    finally:
+        conn.close()
+
+
+def test_the_answers_route_reads_the_cache(player: Player, clock: FakeClock, db_path: Path) -> None:
+    clients = play_daily(player, clock, FIVE)
+    before = clients["Alice"].get(answers_url("2026-10-11")).json()
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.execute("UPDATE games SET flagged = 1")  # an admin's later flag shows after the next restart
+    conn.close()
+    assert shares(clients["Bob"].get(answers_url("2026-10-11")).json()) == shares(before)
+
+
+@pytest.mark.parametrize(("found_by", "players", "want"), [(0, 5, 0), (2, 5, 40), (5, 5, 100), (1, 300, 1), (1, 3, 33), (2, 3, 67)])
+def test_share_is_a_whole_percentage_and_never_zero_for_a_found_word(found_by: int, players: int, want: int) -> None:
+    assert daily.share(found_by, players) == want
+
+
+def test_statistics_name_the_rarest_word_found(player: Player, clock: FakeClock) -> None:
+    clients = play_daily(player, clock, FIVE)
+    stats_of = lambda name: clients[name].get("/api/users/me/stats").json()["rarest"]  # noqa: E731
+    assert stats_of("Alice") == {"word": "DEMOCRATIC", "share": 40, "date": "2026-10-11"}
+    assert stats_of("Cleo") == {"word": "DEER", "share": 100, "date": "2026-10-11"}
+    clock.set(datetime(2026, 11, 9, 23, 59, tzinfo=timezone.utc))  # the 30th day of the panel's window
+    assert stats_of("Alice") is not None
+    clock.set(datetime(2026, 11, 10, tzinfo=timezone.utc))
+    assert stats_of("Alice") is None
+
+
+def test_no_rarest_word_from_an_open_day_or_a_day_with_too_few_players(player: Player, clock: FakeClock) -> None:
+    alice = player("Alice")
+    game = start_daily(alice)
+    submit(alice, game, DEMOCRATIC)
+    assert alice.get("/api/users/me/stats").json()["rarest"] is None  # today's daily is still open
+    clock.set(NEXT_DAY)
+    assert alice.get("/api/users/me/stats").json()["rarest"] is None  # one player: under the threshold

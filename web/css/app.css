@@ -570,6 +570,21 @@ button:disabled { cursor: default; }
   font-size: 12px;
 }
 .answers-list li { display: flex; justify-content: space-between; padding: 1px 4px; }
+/* how rare a word was (L5): a bar under it, as wide as the share of that day's players who found it */
+.answers-list li[data-share] { position: relative; padding-bottom: 5px; }
+.answers-list li[data-share]::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  bottom: 1px;
+  width: calc((100% - 8px) * var(--share, 0));
+  height: 3px;
+  background: var(--tile);
+  border-radius: 999px;
+}
+.answers-list li[data-share][data-mine="true"]::after { background: var(--on-orange); }
+.share-key { display: flex; align-items: center; gap: 6px; }
+.share-swatch { width: 18px; height: 3px; background: var(--tile); border-radius: 999px; }
 .answers-list li[data-mine="true"] { background: var(--orange); color: var(--on-orange); font-weight: 700; border-radius: 6px; }
 
 /* --- leaderboards --- */
@@ -785,6 +800,11 @@ html:has(dialog[open]) { overflow: hidden; }
   .found-list, .over-list, .over-grid, .answers-list, .boards-scroll { overscroll-behavior: contain; }
   .stats-days { grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 4px; } /* two rows of 15: the blocks stay readable */
   .stats-days span { border-radius: 4px; }
+  /* past answers: two columns of words, so a word and its share bar have room; the top rows wrap */
+  .answers-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .answers-top, .answers-legend { flex-wrap: wrap; }
+  .answers-day { min-width: 0; flex: 1 1 150px; }
+  .answers-sort { margin-left: 0; }
   /* nickname screen: the forms and the privacy note never wider than the phone */
   .nick-form { width: 100%; max-width: 360px; }
   .nick-row input { min-width: 0; }

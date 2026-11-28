@@ -41,6 +41,7 @@ def daily(api: FakeApi, over: bool = False) -> None:
     # earlier days: with today a streak of 4, the best 5; the header badge shows from 2
     api.past = {1: False, 2: True, 3: False, 6: False, 7: True, 8: False, 9: False, 10: False, 14: False, 21: True}
     api.best_score, api.longest_word = 41, "UNDEMOCRATIC"
+    api.rarest = {"word": "UNDEMOCRATIC", "share": 4, "date": "2026-10-09"}
 
 
 def over_free(api: FakeApi) -> None:
@@ -51,6 +52,7 @@ def over_free(api: FakeApi) -> None:
 def answers(api: FakeApi) -> None:
     daily(api, over=True)
     api.words = ["DEMOCRATIC", *long_words(39)]
+    api.players = 12
 
 
 def open_you(page: Page) -> None:

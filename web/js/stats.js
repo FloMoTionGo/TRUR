@@ -86,5 +86,11 @@ export function renderStats(root, data) {
   const more = data.played
     ? `Best score ${data.best_score} · Longest word ${data.longest_word || "–"}`
     : "Find a word in the daily to start a streak.";
-  root.replaceChildren(numbers, head, days, make("p", "stats-more", more));
+  const lines = [make("p", "stats-more", more)];
+  if (data.rarest) { // L5: among the closed days shown above that had enough players
+    const rare = make("p", "stats-more", `Rarest find: ${data.rarest.word}, found by ${data.rarest.share} % of players`);
+    rare.dataset.testid = "stats-rarest";
+    lines.push(rare);
+  }
+  root.replaceChildren(numbers, head, days, ...lines);
 }

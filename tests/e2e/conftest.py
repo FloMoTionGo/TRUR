@@ -54,6 +54,8 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    players: int | None = None       # a closed day's player count: the answers then carry a share per word
+    rarest: dict | None = None       # the statistics' rarest find
     saved: tuple[str, str] | None = None  # (nickname, recovery code) of a player to bring back
     ranked: bool = True              # False: a game from before ranks existed
     past: dict[int, bool] = field(default_factory=dict)  # earlier dailies: days back -> won
@@ -87,7 +89,7 @@ class FakeApi:
         longest = min([*mine, *([self.longest_word] if self.longest_word else [])], key=lambda w: (-len(w), w), default=None)
         recent = [today - timedelta(days=back) for back in range(stats.RECENT_DAYS - 1, -1, -1)]
         return {
-            "played": len(won), "won": sum(won.values()), "server_time": self.server_time,
+            "played": len(won), "won": sum(won.values()), "server_time": self.server_time, "rarest": self.rarest,
             "current_streak": stats.current_streak(won, today), "best_streak": stats.best_streak(won),
             "best_score": max(self.best_score, sum(points(w) for w in mine)), "longest_word": longest,
             "days": [{"date": d.isoformat(), "played": d in won, "won": won.get(d, False)} for d in recent],
@@ -146,9 +148,14 @@ class FakeApi:
             return route.fulfill(json=self.state())
         if request.method == "GET" and (m := re.fullmatch(r"/api/daily/([\d-]+)/answers", path)):
             words = [{"word": w, "points": points(w)} for w in by_points(self.answers)]
+            rated = {}
+            if self.players is not None:  # made-up shares: common short words, rare long ones
+                rated = {"players": self.players}
+                for i, w in enumerate(words):
+                    w["share"] = 100 if w["word"] in self.found else max(1, (i * 37 + 3 * len(w["word"])) % 97)
             return route.fulfill(json={
                 "date": m[1], "word1": self.word1, "word2": self.word2, "total_words": len(words), "words": words,
-                "found": list(self.found) if self.mode == "daily" else None,
+                "found": list(self.found) if self.mode == "daily" else None, **rated,
             })
         if request.method == "GET" and path == "/api/rankings":
             return route.fulfill(json={"mode": "free", "month": "2026-10", "entries": self.entries()})

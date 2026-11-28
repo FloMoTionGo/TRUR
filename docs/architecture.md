@@ -338,6 +338,7 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 {"date":"2026-10-10","word1":"…","word2":"…","total_words":23,
  "words":[{"word":"NEARER","points":9}],          // points desc, then A–Z
  "found":["GEAR"]|null}                           // caller's own finds that day, if any
+// with enough players that day, also "players":12 and "share":0-100 in every word (todo L5)
 // Event (discriminated on "type"; extra fields forbidden)
 {"type":"tile_clicked","game_id":"uuid","row":0-9,"col":0-9,"selected":true,"client_ms":0}
 {"type":"selection_cleared","game_id":"uuid","client_ms":0}
@@ -353,12 +354,12 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 | `GET /api/users/me` | – | 200 `{"nickname"}` | 401: the frontend shows the nickname prompt |
 | `POST /api/users/me/recovery` | `{}` | 200 `{"code"}`: a new recovery code of four made-up words, shown this once; it replaces the old one. Only `scrypt(code, salt)` is stored | 401; 429 (5 per hour per player) |
 | `POST /api/users/recover` | `{"nickname": str, "code": str}` | 200 `{"nickname"}` + Set-Cookie: this browser gets a token of its own for that player (table `user_tokens`), and the player's other browsers stay signed in | 409 `already_registered` (a valid cookie was sent; the code isn't looked at); 403 `recovery_failed`, the same for an unknown nickname, a player without a code and a wrong code; 429 (5 tries per hour per IP, 10 per hour per nickname, right or wrong) |
-| `GET /api/users/me/stats` | – | 200 `{"played","won","current_streak","best_streak","best_score","longest_word","days":[{"date","played","won"}],"server_time"}`: the caller's own daily record (`stats.py`); `days` is the last 30 UTC days, today last. `server_time` is the app clock's UTC timestamp, which the page uses to count down to the next daily | 401 |
+| `GET /api/users/me/stats` | – | 200 `{"played","won","current_streak","best_streak","best_score","longest_word","days":[{"date","played","won"}],"server_time"}`: the caller's own daily record (`stats.py`); `days` is the last 30 UTC days, today last. `server_time` is the app clock's UTC timestamp, which the page uses to count down to the next daily. `rarest` is `{"word","share","date"}` or null: the rarest word the caller found in a closed daily of those 30 days that had enough players | 401 |
 | `POST /api/games` | `{"mode":"free"\|"daily"}` | 201 GameState for a new game; 200 with the existing GameState if a daily game for today already exists, open or over | 401; 429 `limit_reached` for the 21st free game today, which leaves the open game untouched; 429 at 30 calls per hour per player; 503 `no_pair_available` |
 | `GET /api/games/current?mode=` | `mode` required | 200 `{"game": GameState \| null}`. Only open games are returned; games from a past day are closed first | 401 |
 | `POST /api/games/{id}/submit` | `{"tiles":[[row,col],…]}`: 2–50 integer pairs, each 0–9, no repeats | 200 SubmitResult. A duplicate returns `status:"duplicate"`, stores no row and costs no try | 401; 404 (unknown, malformed or someone else's game); 409 `game_over`; 409 `day_closed` (no try used, game closed); 422 `invalid_tiles` (off this grid or more than `max_tiles`); 429 if under 1 s since the last submit in this game (no try used) |
 | `POST /api/games/{id}/end` | `{}` | 200 GameState with `game_over:true`; `missed_words` only in free play | 401, 404, 409 `game_over`, 409 `day_closed` |
-| `GET /api/daily/{date}/answers` | ISO date in the path | 200 Answers | 403 `day_not_over` for today or later, whether or not a pair exists; 404 if no pair is stored; 422 |
+| `GET /api/daily/{date}/answers` | ISO date in the path | 200 Answers. When the day had at least `RARITY_MIN_PLAYERS` (5) players, also `players` and a `share` per word: the percentage of them who found it. Below that neither is sent. Counted once per day and kept in memory (`daily.RarityCache`) | 403 `day_not_over` for today or later, whether or not a pair exists; 404 if no pair is stored; 422 |
 | `POST /api/events` | `{"events":[Event, …]}`, 1–50 events | 204 | 401; 404 if any `game_id` isn't the player's (the whole batch is dropped); 429 (1 per second per player) |
 | `GET /api/rankings?mode=&month=` | `mode` required; `month` is `YYYY-MM` and defaults to the current UTC month | 200 `{"mode","month","entries":[BoardRow]}`, the top `BOARD_LIMIT` | 422 |
 | `GET /api/rankings/daily?date=` | ISO date, defaults to today (UTC) | 200 `{"date","entries":[BoardRow]}` | 422 |

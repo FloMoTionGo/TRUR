@@ -689,3 +689,49 @@ def test_the_recovery_form_swaps_with_the_nickname_form(page: Page, live_server,
     page.keyboard.press("Enter")
     expect(page.locator(".tile").first).to_be_visible()
     expect(page.locator("#help")).to_be_hidden()
+
+
+# --- how rare each word was (L5) ---
+
+def daily_over(fake_api) -> None:
+    fake_api.mode, fake_api.daily_date, fake_api.word1, fake_api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
+    fake_api.found, fake_api.over = ["DEMOCRATIC"], True
+
+
+def test_past_answers_show_each_words_share_as_a_bar_with_a_text(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)
+    fake_api.players = 12
+    page.goto(live_server.base_url + "/")
+    page.locator(SEL.format("past-answers-over")).click()
+    expect(page.locator(SEL.format("answers-players"))).to_have_text("share of the day’s 12 players")
+    mine = page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')
+    expect(mine).to_have_attribute("data-share", "100")
+    expect(mine).to_have_text("DEMOCRATIC25, found by 100 percent")  # the bar's text equivalent, for screen readers
+    expect(mine).to_have_attribute("title", "Found by 100 % of players")
+    rows = page.locator(f'{SEL.format("answers-list")} li')
+    assert rows.count() == 4 and page.locator(f'{SEL.format("answers-list")} li[data-share]').count() == 4
+    widths = rows.evaluate_all("(els) => els.map((el) => [Number(el.dataset.share), parseFloat(getComputedStyle(el, '::after').width), el.clientWidth - 8])")
+    assert all(abs(bar - full * share / 100) <= 1 for share, bar, full in widths)  # the bar is as wide as the share
+    assert console_errors == []
+
+
+def test_past_answers_without_shares_show_no_bars(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)  # a day with too few players: the server sends no shares
+    page.goto(live_server.base_url + "/")
+    page.locator(SEL.format("past-answers-over")).click()
+    expect(page.locator(f'{SEL.format("answers-list")} li')).to_have_count(4)
+    expect(page.locator(SEL.format("answers-shares"))).to_be_hidden()
+    expect(page.locator(f'{SEL.format("answers-list")} li[data-share]')).to_have_count(0)
+    expect(page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')).to_have_text("DEMOCRATIC25")
+    assert console_errors == []
+
+
+def test_the_statistics_name_the_rarest_find(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(f'{SEL.format("stats-over")} [data-stat]').first).to_be_visible()
+    expect(page.locator(SEL.format("stats-rarest"))).to_have_count(0)  # none yet
+    fake_api.rarest = {"word": "DEARER", "share": 8, "date": "2026-10-09"}
+    open_you(page)
+    expect(page.locator(SEL.format("stats-rarest"))).to_have_text("Rarest find: DEARER, found by 8 % of players")
+    assert console_errors == []

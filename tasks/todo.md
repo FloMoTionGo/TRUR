@@ -747,10 +747,12 @@ Built with these choices, none confirmed by the owner yet (see "Recovery code" i
 ### L5: How rare was each word
 **Why it works elsewhere:** post-game comparison ("only 4 % found this") gives a reason to look at yesterday's answers and to hunt odd words today.
 **Description:** `GET /api/daily/{day}/answers` gains a share per word: the part of that day's players who found it, from `submissions`. Past answers shows it as a small bar per word, and the statistics panel gains "rarest word you found". Only for closed days, and only when the day had at least a set number of players (in config), so a share never points at one person.
+
+Built with a threshold of 5 players (`RARITY_MIN_PLAYERS`), a first value for the owner to set. "Rarest word you found" looks at the 30 days the statistics panel shows. The cache lives in memory, so a game flagged or a player hidden after the first read shows after the next restart. On the way, past answers got two columns on phones: four didn't leave room for a word, let alone its bar.
 **Acceptance criteria:**
-- [ ] Below the player threshold no share is sent at all
-- [ ] Hidden and flagged players are left out, as on the boards
-- [ ] The query runs once per day and is cached, checked by a test that counts queries
+- [x] Below the player threshold no share is sent at all (neither `players` nor any `share`)
+- [x] Hidden and flagged players are left out, as on the boards; so are players who found no word
+- [x] The query runs once per day and is cached, checked by a test that counts queries
 
 **Dependencies:** L1 · **Files:** trur/daily.py, trur/api.py, trur/config.py, web/js/game.js, web/css/app.css, tests/test_daily.py · **Scope:** M
 

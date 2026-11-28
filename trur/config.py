@@ -37,6 +37,7 @@ class Settings:
     rl_recovery_codes_per_player_hour: int = 5
     event_retention_days: int = 90
     board_limit: int = 100
+    rarity_min_players: int = 5  # a closed day shows how rare each word was only from this many players
     plaus_max_wpm: float = 20.0  # plausibility: provisional until real play data (docs/spike-report.md)
     plaus_soft_wpm: float = 8.0
     plaus_min_cells: int = 49

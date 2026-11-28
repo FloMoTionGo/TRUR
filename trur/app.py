@@ -112,6 +112,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, rng
     app.state.clock = clock or SystemClock()
     app.state.rng = rng or random.Random()
     app.state.limiter = RateLimiter(app.state.clock)
+    app.state.rarity = daily.RarityCache()
     install_error_handlers(app)
     app.include_router(router)
     # Starlette runs the last-added middleware outermost: headers wrap everything, including the 413 and 500.

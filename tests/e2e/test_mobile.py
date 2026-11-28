@@ -331,7 +331,7 @@ def test_p5_8_accepted_word_flashes_the_found_button(phone: Page, live_server, l
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
     expect(found).to_have_attribute("data-flash", "a")
-    expect(flash).to_have_text("+4")
+    expect(flash).to_have_text("+4 · Apprentice")  # the first word of GARDEN × SUMMER reaches the first rank (L3)
     assert phone.evaluate("getComputedStyle(document.querySelector('.found-flash')).animationName") == "flash-a"
 
     phone.emulate_media(reduced_motion="reduce")
@@ -554,7 +554,8 @@ def test_p7_1_accepted_word_is_announced(phone: Page, live_server, lex: Lexicon)
     for rc in (GE, AR):
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
-    expect(phone.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found.")
+    # the first word also reaches the first rank (L3); both go out in one announcement
+    expect(phone.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found. Rank reached: Apprentice.")
 
 
 def test_p7_2_rejected_word_goes_to_the_alert_region(phone: Page, live_server, lex: Lexicon) -> None:

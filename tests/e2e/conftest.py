@@ -13,7 +13,7 @@ import pytest
 from playwright.sync_api import ConsoleMessage, Page, Route
 
 from tests.e2e.devices import Device, selected
-from trur import stats
+from trur import games, stats
 from trur.solver import Lexicon, points, word_from_tiles
 
 
@@ -54,6 +54,7 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    ranked: bool = True              # False: a game from before ranks existed
     past: dict[int, bool] = field(default_factory=dict)  # earlier dailies: days back -> won
     best_score: int = 0              # of the earlier dailies
     longest_word: str | None = None  # of the earlier dailies
@@ -72,7 +73,7 @@ class FakeApi:
             "word1": self.word1, "word2": self.word2, "tries_left": self.tries,
             "total_words": len(self.answers), "found": [{"word": w, "points": points(w)} for w in self.found],
             "found_count": len(self.found), "score": score, "won": self.won, "game_over": self.over,
-            "missed_words": missed,
+            "missed_words": missed, "ranks": games.rank_thresholds(games.total_points(self.answers)) if self.ranked else None,
         }
 
     def stats(self) -> dict:

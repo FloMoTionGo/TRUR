@@ -156,6 +156,7 @@ E2E against a mocked API (see §5).
 **Counting and resuming:**
 - `found_count` rises only on `accepted`.
 - `total_words` comes from the games row. Patching the solver after the game was created doesn't change it.
+- `ranks` comes from the games row's `total_points` in the same way; a game without it has `ranks: null`.
 - `GET /api/games/current?mode=free` after a reload → same game, found words in order, same score and tries.
 - `current` with no open game → `{"game": null}`.
 - `won` is always false in free play.

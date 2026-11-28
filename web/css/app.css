@@ -277,6 +277,20 @@ button:disabled { cursor: default; }
   min-height: 0;
 }
 .found-head { padding: 12px 14px 4px; font-weight: 600; font-size: 16px; }
+/* the rank inside this grid (L3): its name, a bar to the next one, and how far that is */
+.rank { margin: 2px 10px 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; background: var(--ground); border-radius: 12px; }
+.rank-name { font-weight: 700; font-size: 14px; line-height: 1.2; }
+.rank-next { font-size: 12px; line-height: 1.2; color: var(--muted); }
+.rank-bar { height: 8px; background: var(--panel); border-radius: 999px; overflow: hidden; }
+.rank-bar span { display: block; height: 100%; width: calc(var(--share, 0) * 100%); background: var(--orange); border-radius: 999px; transition: width 200ms ease-out; }
+.rank[data-up="a"] { animation: rank-a 1.6s ease-out; }
+.rank[data-up="b"] { animation: rank-b 1.6s ease-out; }
+@keyframes rank-a { 0%, 60% { box-shadow: 0 0 0 3px var(--orange); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@keyframes rank-b { 0%, 60% { box-shadow: 0 0 0 3px var(--orange); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .rank[data-up] { animation: none; box-shadow: 0 0 0 3px var(--orange); } /* a static ring while data-up lasts */
+  .rank-bar span { transition: none; }
+}
 .found-list {
   list-style: none;
   margin: 0;
@@ -770,6 +784,7 @@ html:has(dialog[open]) { overflow: hidden; }
     padding: 0 4px;
     font-family: var(--font-tile);
     font-size: 12px;
+    white-space: nowrap; /* "+9 · Builder" when a rank is reached */
     background: var(--orange);
     color: var(--on-orange); /* ink on an orange chip: orange text on white is only 2.85:1 */
     border-radius: 8px;

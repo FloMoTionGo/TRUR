@@ -18,15 +18,20 @@ const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
 const submitButton = byTestId("submit");
 const clearButton = byTestId("clear");
 
+const rankBox = byTestId("rank");
+const rankBar = byTestId("rank-bar");
+
 const REJECT_MS = 420;
 const TOAST_MS = 3200;
 const FLASH_MS = 1000;
+const RANK_MS = 1600;
 
 let game = null;       // GameState from the API
 let selection = [];    // [[row, col], …] in click order
 let busy = false;
 let toastTimer = 0;
 let flashTimer = 0;
+let rankTimer = 0;
 let wonDismissed = false; // phones can dismiss the won banner to get its room back for the grid
 let streakFor = null;     // the game the header's streak badge was last loaded for
 let nextTimer = 0;        // the countdown to the next daily on the game-over screen
@@ -89,6 +94,41 @@ function answersNote() {
   return `The full answer list appears after midnight UTC (${local} your time).`;
 }
 
+// --- ranks inside one grid (L3): the server sends each rank's score, never a word ---
+
+const plural = (n, word) => `${n} ${n === 1 ? word : `${word}s`}`;
+
+function rank() {
+  const ranks = game.ranks || [];
+  const at = ranks.filter((r) => game.score >= r.points).length; // how many are reached; 0 is none yet
+  const next = ranks[at] || null;
+  const from = at ? ranks[at - 1].points : 0;
+  return {
+    count: ranks.length, at, name: at ? ranks[at - 1].name : "", next,
+    left: next ? next.points - game.score : 0,
+    share: next ? (game.score - from) / (next.points - from) : 1,
+  };
+}
+
+function renderRank() {
+  const r = rank();
+  rankBox.hidden = r.count === 0; // a game from before ranks existed
+  if (r.count === 0) return;
+  setText(byTestId("rank-name"), r.name || "No rank yet");
+  setText(byTestId("rank-next"), r.next ? `${plural(r.left, "point")} to ${r.next.name}` : "The top rank");
+  rankBar.style.setProperty("--share", String(r.share));
+  rankBar.setAttribute("aria-label", r.next
+    ? `Rank ${r.at} of ${r.count}, ${plural(r.left, "point")} to the next`
+    : `Rank ${r.at} of ${r.count}, the top rank`);
+}
+
+// A rank is reached: the rank block lights up for a moment (on phones the Found button's flash names it).
+function flashRank() {
+  rankBox.dataset.up = rankBox.dataset.up === "a" ? "b" : "a";
+  clearTimeout(rankTimer);
+  rankTimer = setTimeout(() => { delete rankBox.dataset.up; }, RANK_MS);
+}
+
 // --- rendering ---
 
 function render() {
@@ -114,6 +154,7 @@ function render() {
   setText(byTestId("counter"), `Found ${game.found_count} of ${game.total_words}`);
   setText(byTestId("found-open").firstElementChild, `Found ${game.found_count} of ${game.total_words}`);
   byTestId("score").textContent = String(game.score);
+  renderRank();
   const tries = byTestId("tries");
   tries.setAttribute("aria-label", `${game.tries_left} of 3 tries left`);
   [...tries.children].forEach((dot, i) => { dot.dataset.full = String(i < game.tries_left); });
@@ -194,6 +235,7 @@ submitButton.addEventListener("click", async () => {
   render();
   try {
     const result = await api.submit(game.game_id, tiles);
+    const rankBefore = rank().at;
     Object.assign(game, {
       score: result.score, tries_left: result.tries_left, found_count: result.found_count,
       total_words: result.total_words, won: result.won, game_over: result.game_over,
@@ -201,9 +243,14 @@ submitButton.addEventListener("click", async () => {
     });
     if (result.status === "accepted") {
       game.found = [...game.found, { word: result.word, points: result.points }];
-      flashFound(result.points);
+      const reached = rank();
+      const up = reached.at > rankBefore;
+      flashFound(result.points, up ? reached.name : "");
+      if (up) flashRank();
       if (game.mode === "daily" && result.found_count === 1) loadStats(); // the day's first word counts for the streak
-      announce("status", `${result.word}, ${result.points} points. ${result.found_count} of ${result.total_words} found.`);
+      // one announcement for the word and the rank: a second one would cut the first short
+      announce("status", `${result.word}, ${result.points} points. ${result.found_count} of ${result.total_words} found.`
+        + (up ? ` Rank reached: ${reached.name}.` : ""));
     } else if (result.status === "duplicate") {
       showToast("duplicate", `${result.word} is already in your list`, "You found it earlier. No points, and no try used.");
     } else {
@@ -276,9 +323,10 @@ byTestId("boards-open").addEventListener("click", () => showBoards(() => show(ga
 const foundOpen = byTestId("found-open");
 foundOpen.addEventListener("click", () => openSheet(document.querySelector(".found"), foundOpen));
 
-// "+4" on the Found button; data-flash alternates a/b so a second word restarts the animation.
-function flashFound(points) {
-  foundOpen.lastElementChild.textContent = `+${points}`;
+// "+4" on the Found button, with the rank when one is reached; data-flash alternates a/b so a second
+// word restarts the animation.
+function flashFound(points, rankName) {
+  foundOpen.lastElementChild.textContent = rankName ? `+${points} · ${rankName}` : `+${points}`;
   foundOpen.dataset.flash = foundOpen.dataset.flash === "a" ? "b" : "a";
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => { delete foundOpen.dataset.flash; }, FLASH_MS);
@@ -326,7 +374,8 @@ function showGameOver() {
   const prefix = isWon() ? "Daily challenge won · " : "";
   byTestId("over-reason").textContent = `${prefix}${reason} · ${game.word1} × ${game.word2}`;
   byTestId("over-score").textContent = String(game.score);
-  byTestId("over-meta").textContent = `points · ${game.found_count} of ${game.total_words} words`;
+  const reached = rank().name;
+  byTestId("over-meta").textContent = `points · ${game.found_count} of ${game.total_words} words${reached ? ` · ${reached}` : ""}`;
   byTestId("over-found").replaceChildren(...game.found.map((f) => wordItem(f.word, f.points)));
   const daily = game.mode === "daily";
   const missed = game.missed_words || [];

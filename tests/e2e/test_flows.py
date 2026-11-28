@@ -504,3 +504,51 @@ def test_the_question_mark_opens_the_rules_and_escape_returns_to_it(game_page: P
     expect(game_page.locator(SEL.format("score"))).to_have_text("4")
     game_page.locator(SEL.format("end")).click()
     expect(opener).to_be_hidden()  # the "?" belongs to the game's action area
+
+
+# --- ranks inside one grid (L3): GARDEN × SUMMER holds 56 points, so the ranks come at 3, 9, 17, 28 and 40 ---
+
+COUNT_RANK_NEWS = """() => {
+  window.__rankNews = 0;
+  new MutationObserver(() => { if (/Rank reached/.test(document.getElementById("sr-status").textContent)) window.__rankNews += 1; })
+    .observe(document.getElementById("sr-status"), { childList: true, characterData: true, subtree: true });
+}"""
+
+
+def test_a_rank_is_shown_with_its_bar_and_announced_once(game_page: Page) -> None:
+    name, to_next, bar = (game_page.locator(SEL.format(t)) for t in ("rank-name", "rank-next", "rank-bar"))
+    expect(name).to_have_text("No rank yet")
+    expect(to_next).to_have_text("3 points to Apprentice")
+    expect(bar).to_have_attribute("aria-label", "Rank 0 of 5, 3 points to the next")
+    game_page.evaluate(COUNT_RANK_NEWS)
+
+    play(game_page, GE, AR)  # GEAR, 4 points
+    expect(name).to_have_text("Apprentice")
+    expect(to_next).to_have_text("5 points to Builder")
+    expect(bar).to_have_attribute("aria-label", "Rank 1 of 5, 5 points to the next")
+    expect(game_page.locator(SEL.format("rank"))).to_have_attribute("data-up", "a")
+    expect(game_page.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found. Rank reached: Apprentice.")
+    assert round(float(game_page.evaluate("getComputedStyle(document.querySelector('[data-testid=rank-bar]')).getPropertyValue('--share')")), 3) == round(1 / 6, 3)
+
+    play(game_page, NE, AR)  # NEAR: 8 points, one short of Builder
+    expect(to_next).to_have_text("1 point to Builder")
+    expect(bar).to_have_attribute("aria-label", "Rank 1 of 5, 1 point to the next")
+    expect(game_page.locator("#sr-status")).to_have_text("NEAR, 4 points. 2 of 9 found.")
+    assert game_page.evaluate("window.__rankNews") == 1  # told once, with the word that reached it
+
+    game_page.reload()  # the rank comes back with the game, and reaching it isn't announced again
+    expect(name).to_have_text("Apprentice")
+    expect(game_page.locator("#sr-status")).to_have_text("")
+    game_page.locator(SEL.format("end")).click()
+    expect(game_page.locator(SEL.format("over-meta"))).to_have_text("points · 2 of 9 words · Apprentice")
+
+
+def test_a_game_without_ranks_shows_no_rank(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.ranked = False
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(SEL.format("counter"))).to_have_text("Found 0 of 9")
+    expect(page.locator(SEL.format("rank"))).to_be_hidden()
+    play(page, GE, AR)
+    expect(page.locator(SEL.format("score"))).to_have_text("4")
+    expect(page.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found.")
+    assert console_errors == []

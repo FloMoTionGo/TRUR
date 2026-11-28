@@ -43,6 +43,7 @@ A browser word game. Two source words make a grid of letter pairs. The player cl
 | Implementation | Module layout, API contract and schema in [architecture.md](architecture.md); tests in [test-strategy.md](test-strategy.md) |
 | Daily streak | **A day counts once at least one word is found** (owner, 2026-11-28). Starting the daily isn't enough, and a win isn't needed: a win-only streak would break on hard pairs. Wins are counted separately. The rule is one function, `stats.counts_as_played` |
 | Streaks and lost cookies | **Ship the streak first** (owner, 2026-11-28). A streak is lost with the cookie until the recovery code (todo B1) is built |
+| Ranks inside one grid | **Apprentice, Builder, Crafter, Architect, Master at 5, 15, 30, 50 and 70 % of the grid's points** (built 2026-11-28 as a first proposal; names and shares are the owner's to change, in `games.RANKS`). A share is rounded up to whole points. Reaching a rank lights up the rank block and, on phones, names the rank in the Found button's flash; there is no popup, because one would cover the action area on phones after almost every first word |
 | Where "How to play" opens | **A "?" button in the game's action area, left of End** (built 2026-11-28, not yet confirmed by the owner). The task asked for a header button; the header has no room for one on phones, for the same reason as the statistics button below |
 | Where the statistics open | **A "You" tab in the leaderboards, and a block on the daily game-over screen** (built 2026-11-28, not yet confirmed by the owner). The task asked for a header button of its own. On phones the header's first row has 18 px left at 320 px and 17 px at 400 px, and a 44 px button would cost the wordmark below 440 px (mobile.md P4.3) and the logo below 360 px. The streak shows as a badge on the leaderboards button from 2 days on |
 | Multiplayer | **Public quick-match for 2–6 players**, 3 minutes on one shared board. Each use of a tile halves its value for everyone, and scores stay hidden until the end. Each player can set one unchecked **showcase word**; after play, a vote on creativity (up to 60 s) adds a bonus of up to 5 points. Rules, design and build steps in [multiplayer.md](multiplayer.md). It's built **after go-live** (step 8) |
@@ -281,6 +282,7 @@ Tables I'm adding because the requirements need them to work (see Assumptions):
   - `hidden` keeps the player off every board.
 - **games**: `id (UUID4), user_id, mode, daily_date, word1, word2, total_words, started_at, ended_at, wrong_count, score, won, flagged`.
   - `total_words` is stored at creation, so a dictionary change in a deploy can't shift a running game.
+  - `total_points` (migration 3) is stored the same way. The ranks inside one grid are shares of it; games from before have none and show no ranks.
   - The server needs it to enforce the 3-try rule, the one-daily-game rule (unique on `user_id` + `daily_date`) and the free-play limit.
   - `flagged` is set by the plausibility check.
   - It also gives a later time limit somewhere to live.

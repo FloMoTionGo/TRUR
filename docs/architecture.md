@@ -323,7 +323,9 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
  "tries_left":0-3,"total_words":23,
  "found":[{"word":"GEAR","points":4}],           // submission order
  "found_count":1,"score":4,"won":false,          // won only ever true in daily
- "game_over":false,"missed_words":null}          // [str] only for free play once game_over
+ "game_over":false,"missed_words":null,          // [str] only for free play once game_over
+ "ranks":[{"name":"Apprentice","points":3}]}     // lowest first: the score that reaches each rank, from the stored
+                                                 // total_points (games.rank_thresholds); null for games from before ranks
 // SubmitResult: the plan's sketch fields + score, total_words
 {"status":"accepted|duplicate|rejected","word":"GEAR","points":4,  // points 0 unless accepted
  "score":8,"tries_left":3,"found_count":2,"total_words":23,"won":false,
@@ -399,6 +401,7 @@ CREATE TABLE games (
   word1       TEXT NOT NULL,
   word2       TEXT NOT NULL,
   total_words INTEGER NOT NULL,
+  total_points INTEGER,            -- migration 3: the points of all answers, for the ranks; NULL in older games
   started_at  TEXT NOT NULL,
   ended_at    TEXT,
   wrong_count INTEGER NOT NULL DEFAULT 0 CHECK (wrong_count BETWEEN 0 AND 3),

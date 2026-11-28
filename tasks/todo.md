@@ -696,11 +696,13 @@ The "?" is not in the header as first planned: the phone header has no room for 
 
 ### L3: Ranks inside one grid
 **Why it works elsewhere:** Spelling Bee's ladder (Beginner … Genius) gives every session a next goal long before the player has found everything.
-**Description:** Five named ranks at fixed shares of the grid's total points (for example 5, 15, 30, 50 and 70 %; the names and shares are for the owner). The server sends the rank thresholds in points with the game, so the answers stay hidden. The found panel shows the current rank and a bar to the next one; reaching a rank shows one short banner. Free play and daily; not multiplayer.
+**Description:** Five named ranks at fixed shares of the grid's total points (for example 5, 15, 30, 50 and 70 %; the names and shares are for the owner). The server sends the rank thresholds in points with the game, so the answers stay hidden. The found panel shows the current rank and a bar to the next one; reaching a rank lights up the rank block for a moment, and on phones the Found button's flash names it ("+9 · Builder"). The game-over line names the rank reached. Free play and daily; not multiplayer.
+
+Built with a first proposal for the names and shares: Apprentice, Builder, Crafter, Architect, Master at 5, 15, 30, 50 and 70 % (`games.RANKS`; see "Ranks inside one grid" in docs/plan.md). The owner hasn't confirmed them. The banner became a highlight, not a popup: with the first rank at 5 % almost every first word reaches it, and a popup would cover the action area on phones each time.
 **Acceptance criteria:**
-- [ ] The thresholds are computed once at game creation and stored or derived from stored values, so a dictionary change can't shift them mid-game (as `total_words` is handled)
-- [ ] A rank change is announced once in `#sr-status`
-- [ ] The bar has a text equivalent ("Rank 2 of 5, 6 points to the next")
+- [x] The thresholds are computed once at game creation and stored or derived from stored values, so a dictionary change can't shift them mid-game (as `total_words` is handled): `games.total_points`, migration 3; older games have none and show no ranks
+- [x] A rank change is announced once in `#sr-status`, in the same sentence as the word that reached it
+- [x] The bar has a text equivalent ("Rank 2 of 5, 6 points to the next")
 
 **Dependencies:** T31 · **Files:** trur/games.py, trur/api.py, trur/db.py (if stored), web/js/game.js, web/index.html, web/css/app.css, tests/test_games.py, baselines · **Scope:** M
 

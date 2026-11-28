@@ -144,6 +144,11 @@ CREATE UNIQUE INDEX match_submissions_valid_once ON match_submissions(match_id, 
 CREATE INDEX match_submissions_match ON match_submissions(match_id, submitted_at);
 ALTER TABLE events ADD COLUMN match_id TEXT REFERENCES matches(id) ON DELETE CASCADE;
 """,
+    # 3: the points of all of a game's answers, stored at creation like total_words: the ranks inside one
+    # grid are shares of it (todo L3). NULL for games started before this; those show no ranks.
+    """
+ALTER TABLE games ADD COLUMN total_points INTEGER;
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

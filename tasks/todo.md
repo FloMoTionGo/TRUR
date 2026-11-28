@@ -730,10 +730,17 @@ Built in `web/js/effects.js`. A daily win throws its blocks from the won banner;
 
 ### B1: Keep a player across devices and lost cookies
 **Description:** Per T31. The smallest version is a recovery code: the statistics panel offers "Save my player", which shows a code of four short words once. Entering it on the nickname screen of another browser sets that browser's cookie to the same player. Stored hashed, like the token. A new code replaces the old one.
+
+Built with these choices, none confirmed by the owner yet (see "Recovery code" in docs/plan.md):
+- The four words are made up ("lodi-banu-kefa-tumo"), so no word list is needed.
+- Recovering takes the nickname and the code. That lets the code be stored salted and slow-hashed (scrypt); a plain SHA-256 of a code this short could be searched in a leaked database.
+- "Save my player" is on the leaderboards' "You" tab, where the statistics are.
+- Recovering gives the browser a token of its own (table `user_tokens`, migration 4), so other devices stay signed in. A code keeps working until a new one replaces it.
+- A browser that already has a player is refused before the code is read.
 **Acceptance criteria:**
-- [ ] `POST /api/users/recover` is rate-limited per IP, answers the same for a wrong and an unknown code, and is in the S11 inventory
-- [ ] The security tests cover guessing, reuse after replacement, and a code entered while already signed in as another player
-- [ ] The privacy text on the nickname screen says what the code does
+- [x] `POST /api/users/recover` is rate-limited per IP (5 tries an hour, and 10 an hour per nickname across IPs), answers the same for a wrong and an unknown code, and is in the S11 inventory
+- [x] The security tests cover guessing, reuse after replacement, and a code entered while already signed in as another player
+- [x] The privacy text on the nickname screen says what the code does
 
 **Dependencies:** T31, L1 · **Files:** trur/auth.py, trur/api.py, trur/db.py (migration), web/index.html, web/js/main.js, web/js/stats.js, tests/test_auth.py, tests/test_security.py · **Scope:** M
 

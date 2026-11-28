@@ -2,6 +2,7 @@
 // Then the leaderboards (screen 4). All text goes in with textContent (S8).
 
 import { api, ApiError } from "./api.js";
+import { forgetCode } from "./recovery.js";
 import { popScreen, pushScreen, showScreen } from "./screens.js";
 import { loadStats, renderStats } from "./stats.js";
 
@@ -167,6 +168,7 @@ function renderBoard(spec, data, message) {
   ownPanel.hidden = !own;
   for (const part of boardParts) part.hidden = own;
   if (own) return renderStats(byTestId("stats-you"), data);
+  forgetCode(); // a recovery code is shown once: it goes when the "You" tab is left
   byTestId("boards-hint").textContent = spec.hint;
   if (data && spec.daily) {
     board.day = data.date;

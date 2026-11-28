@@ -149,6 +149,18 @@ ALTER TABLE events ADD COLUMN match_id TEXT REFERENCES matches(id) ON DELETE CAS
     """
 ALTER TABLE games ADD COLUMN total_points INTEGER;
 """,
+    # 4: the recovery code (todo B1). The code is stored salted and scrypt-hashed, never itself. A browser
+    # that recovers a player gets a token of its own here, so the player's other browsers stay signed in.
+    """
+ALTER TABLE users ADD COLUMN recovery_salt TEXT;
+ALTER TABLE users ADD COLUMN recovery_hash TEXT;
+CREATE TABLE user_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX user_tokens_user ON user_tokens(user_id, created_at);
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

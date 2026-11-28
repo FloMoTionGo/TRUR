@@ -54,6 +54,7 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    saved: tuple[str, str] | None = None  # (nickname, recovery code) of a player to bring back
     ranked: bool = True              # False: a game from before ranks existed
     past: dict[int, bool] = field(default_factory=dict)  # earlier dailies: days back -> won
     best_score: int = 0              # of the earlier dailies
@@ -118,6 +119,14 @@ class FakeApi:
         if request.method == "GET" and path == "/api/users/me":
             if self.nickname is None:
                 return route.fulfill(status=401, json={"error": {"code": "not_authenticated", "message": "No player."}})
+            return route.fulfill(json={"nickname": self.nickname})
+        if request.method == "POST" and path == "/api/users/me/recovery":
+            return route.fulfill(json={"code": "lodi-banu-kefa-tumo"})
+        if request.method == "POST" and path == "/api/users/recover":
+            body = json.loads(request.post_data)
+            if self.saved != (body["nickname"], body["code"]):
+                return route.fulfill(status=403, json={"error": {"code": "recovery_failed", "message": "That nickname and code don't match."}})
+            self.nickname = body["nickname"]
             return route.fulfill(json={"nickname": self.nickname})
         if request.method == "GET" and path == "/api/users/me/stats":
             return route.fulfill(json=self.stats())

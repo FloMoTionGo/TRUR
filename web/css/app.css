@@ -679,6 +679,15 @@ button:disabled { cursor: default; }
 .nick-help { margin: 0; font-size: 13px; color: var(--muted); }
 .nick-error { margin: 0; font-size: 13px; color: var(--red); font-weight: 700; }
 .is-dark .nick-error { color: #F0A59C; }
+.recover-open { margin-top: -12px; min-height: 24px; }
+#screen-nickname[data-recovering="true"] .logo-full { display: none; } /* the second field needs the room */
+/* "Save my player" on the leaderboards' "You" tab (B1) */
+.save { padding: 0 12px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.save-text { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.save-box { align-self: stretch; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border-radius: 14px; }
+.save-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.save-code { font-size: 20px; letter-spacing: .5px; overflow-wrap: anywhere; user-select: all; }
+.save-box .button { height: 40px; background: var(--ground); }
 .privacy { margin: 0; width: 420px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--muted); }
 
 /* --- the found sheet (phones, mobile.md §6.4): a <dialog> the found panel moves into; never opened on desktop --- */
@@ -776,6 +785,10 @@ html:has(dialog[open]) { overflow: hidden; }
   .found-list, .over-list, .over-grid, .answers-list, .boards-scroll { overscroll-behavior: contain; }
   .stats-days { grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 4px; } /* two rows of 15: the blocks stay readable */
   .stats-days span { border-radius: 4px; }
+  /* nickname screen: the forms and the privacy note never wider than the phone */
+  .nick-form { width: 100%; max-width: 360px; }
+  .nick-row input { min-width: 0; }
+  .privacy { width: 100%; max-width: 420px; }
   /* game over: the lists stack and scroll as one, the daily record first; the action area stays docked */
   .over-main { padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
   .over-lists { flex: none; flex-direction: column; }

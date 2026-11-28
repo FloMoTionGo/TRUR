@@ -551,3 +551,94 @@ def test_no_cors_headers(client: TestClient, origin: str) -> None:
     plain = client.get("/api/users/me", headers={"Origin": origin})
     for r in (preflight, plain):
         assert not [h for h in r.headers if h.lower().startswith("access-control-")]
+
+
+# --- the recovery code (todo B1): guessing, reuse after replacement, a code entered while signed in ---
+
+RECOVERY = "/api/users/me/recovery"
+RECOVER = "/api/users/recover"
+
+
+def recover(c: TestClient, nickname: str, code: str, ip: str = IP_A) -> Response:
+    return c.post(RECOVER, json={"nickname": nickname, "code": code}, headers={"Fly-Client-IP": ip})
+
+
+def player_with_code(c: TestClient, nickname: str, ip: str = IP_A) -> tuple[str, str]:
+    """Register, make a code, and leave the client without a cookie. Returns (code, the player's token)."""
+    assert register(c, nickname, ip).status_code == 201
+    code = c.post(RECOVERY, json={}).json()["code"]
+    token = c.cookies[COOKIE]
+    c.cookies.clear()
+    return code, token
+
+
+def test_guessing_a_code_is_stopped_per_ip_whether_right_or_wrong(limited: Limited, clock: FakeClock, db_path: Path) -> None:
+    c = limited(trust_fly_client_ip=True, rl_recoveries_per_ip_hour=5)
+    code, _ = player_with_code(c, "Alice")
+    for i in range(5):
+        assert_envelope(recover(c, "Alice", f"bada-bada-bada-bad{'aeiou'[i]}"), 403, "recovery_failed")
+    before = db_snapshot(db_path)
+    r = recover(c, "Alice", code)  # the sixth try is refused even with the right code
+    assert_envelope(r, 429, "rate_limited")
+    assert r.headers["retry-after"] == "3600" and "set-cookie" not in r.headers
+    assert db_snapshot(db_path) == before
+    assert recover(c, "Alice", code, IP_B).status_code == 200  # the player on another network isn't locked out
+    c.cookies.clear()
+    clock.advance(3600)
+    assert recover(c, "Alice", code).status_code == 200
+
+
+def test_guessing_one_nickname_from_many_ips_is_stopped_too(limited: Limited, clock: FakeClock) -> None:
+    c = limited(trust_fly_client_ip=True, rl_recoveries_per_nickname_hour=3)
+    code, _ = player_with_code(c, "Alice")
+    player_with_code(c, "Bob")
+    for i in range(3):
+        assert_envelope(recover(c, "A1ICE", "bada-bada-bada-bada", f"198.51.100.{i}"), 403, "recovery_failed")  # look-alikes count as one
+    assert_envelope(recover(c, "Alice", code, "198.51.100.77"), 429, "rate_limited")
+    assert_envelope(recover(c, "Bob", "bada-bada-bada-bada", "198.51.100.78"), 403, "recovery_failed")  # another nickname has its own count
+    clock.advance(3600)
+    assert recover(c, "Alice", code, "198.51.100.79").status_code == 200
+
+
+def test_a_replaced_code_is_dead(limited: Limited, db_path: Path) -> None:
+    c = limited(trust_fly_client_ip=True)
+    assert register(c, "Alice").status_code == 201
+    old = c.post(RECOVERY, json={}).json()["code"]
+    new = c.post(RECOVERY, json={}).json()["code"]
+    c.cookies.clear()
+    before = db_snapshot(db_path)
+    assert_envelope(recover(c, "Alice", old), 403, "recovery_failed")
+    assert db_snapshot(db_path) == before and COOKIE not in c.cookies
+    assert recover(c, "Alice", new).status_code == 200
+
+
+def test_a_code_entered_while_signed_in_as_someone_else_is_refused_unread(limited: Limited, db_path: Path) -> None:
+    """Bob's browser can't become Alice, right code or not, and the try tells nothing about the code."""
+    c = limited(trust_fly_client_ip=True, rl_recoveries_per_ip_hour=1)
+    code, _ = player_with_code(c, "Alice")
+    assert register(c, "Bob").status_code == 201
+    bob = c.cookies[COOKIE]
+    before = db_snapshot(db_path)
+    for attempt in (code, "bada-bada-bada-bada", code):
+        r = recover(c, "Alice", attempt)
+        assert_envelope(r, 409, "already_registered")
+        assert "set-cookie" not in r.headers
+    assert c.cookies[COOKIE] == bob and c.get("/api/users/me").json() == {"nickname": "Bob"}
+    assert db_snapshot(db_path) == before
+    c.cookies.clear()
+    assert recover(c, "Alice", code).status_code == 200  # and none of those tries used up the one allowed per hour
+
+
+def test_making_codes_is_limited_per_player(limited: Limited, clock: FakeClock) -> None:
+    c = limited(trust_fly_client_ip=True, rl_recovery_codes_per_player_hour=2)
+    assert register(c, "Alice").status_code == 201
+    assert [c.post(RECOVERY, json={}).status_code for _ in range(3)] == [200, 200, 429]
+    clock.advance(3600)
+    assert c.post(RECOVERY, json={}).status_code == 200
+
+
+def test_recovery_routes_take_only_json_from_our_origin(player: Player) -> None:
+    alice = player("Alice")
+    for path, body in ((RECOVERY, {}), (RECOVER, {"nickname": "Alice", "code": "x"})):
+        assert alice.post(path, json=body, headers={"Origin": "https://evil.example"}).status_code == 403, path
+        assert alice.post(path, content="nickname=Alice", headers={"Content-Type": "text/plain"}).status_code == 415, path

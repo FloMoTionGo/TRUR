@@ -25,6 +25,8 @@ ROUTES = {
     ("POST", "/api/users"),
     ("GET", "/api/users/me"),
     ("GET", "/api/users/me/stats"),
+    ("POST", "/api/users/me/recovery"),
+    ("POST", "/api/users/recover"),
     ("POST", "/api/games"),
     ("GET", "/api/games/current"),
     ("POST", "/api/games/{game_id}/submit"),

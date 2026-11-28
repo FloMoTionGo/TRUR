@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import register
+from tests.e2e.conftest import register, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -626,3 +626,66 @@ def test_a_daily_win_throws_blocks_from_the_won_banner(game_page: Page) -> None:
     tops = game_page.locator(".burst span").evaluate_all("(els) => els.map((el) => parseFloat(el.style.getPropertyValue('--y')))")
     app_top = game_page.locator("#app").bounding_box()["y"]
     assert all(box["y"] <= app_top + y <= box["y"] + box["height"] for y in tops)
+
+
+# --- the recovery code (B1): save a player, bring it back in another browser ---
+
+CODE_SHAPE = re.compile(r"^([bdfghjklmnprstvz][aeiou]){2}(-([bdfghjklmnprstvz][aeiou]){2}){3}$")
+
+
+def test_a_saved_player_comes_back_in_another_browser(game_page: Page, live_server, new_context) -> None:
+    play(game_page, GE, AR)
+    open_you(game_page)
+    game_page.locator(SEL.format("save-open")).click()
+    shown = game_page.locator(SEL.format("save-code"))
+    expect(shown).to_have_text(CODE_SHAPE)
+    code = shown.inner_text()
+    expect(game_page.locator(SEL.format("save-open"))).to_have_text("Make a new code")
+    game_page.get_by_role("tab", name="Free · month").click()  # shown once: leaving the tab takes it away
+    game_page.get_by_role("tab", name="You", exact=True).click()
+    expect(game_page.locator(SEL.format("save-box"))).to_be_hidden()
+    expect(shown).to_have_text("")
+
+    other = new_context().new_page()  # another browser: no cookie
+    errors = watch_errors(other)
+    other.goto(live_server.base_url + "/")
+    other.locator(SEL.format("recover-open")).click()
+    expect(other.get_by_role("heading", name="Bring back your player")).to_be_visible()
+    expect(other.locator("#nick-form")).to_be_hidden()
+    other.locator("#recover-nick").fill("Tester")
+    other.locator("#recover-code").fill("bada-bada-bada-bada")
+    other.locator(SEL.format("recover-submit")).click()
+    expect(other.locator("#recover-error")).to_have_text("That nickname and code don’t match.".replace("’", "'"))
+    other.locator("#recover-code").fill(code.upper().replace("-", " "))
+    other.locator(SEL.format("recover-submit")).click()
+    expect(other.locator(".tile")).to_have_count(36)
+    expect(other.locator("#help")).to_be_hidden()  # a returning player isn't shown the rules
+    expect(other.locator(SEL.format("score"))).to_have_text("4")  # the same player's open game
+    other.reload()
+    expect(other.locator(SEL.format("score"))).to_have_text("4")  # and it stays that player
+    assert [e for e in errors if "403" not in e] == []  # the wrong code's 403 is expected
+
+    game_page.reload()
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")  # the first browser is still signed in
+
+
+def test_the_recovery_form_swaps_with_the_nickname_form(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.nickname, fake_api.saved = None, ("Tester", "lodi-banu-kefa-tumo")
+    page.goto(live_server.base_url + "/")
+    toggle = page.locator(SEL.format("recover-open"))
+    expect(toggle).to_have_text("I have a recovery code")
+    toggle.click()
+    expect(page.locator("#recover-nick")).to_be_focused()
+    expect(toggle).to_have_text("I’m new here: pick a nickname")
+    toggle.click()
+    expect(page.get_by_role("heading", name="Pick a nickname")).to_be_visible()
+    expect(page.locator("#recover-form")).to_be_hidden()
+    expect(page.locator("#nick")).to_be_focused()
+    expect(page.locator(SEL.format("privacy"))).to_contain_text("recovery code")
+
+    toggle.click()
+    page.locator("#recover-nick").fill("Tester")
+    page.locator("#recover-code").fill("lodi-banu-kefa-tumo")
+    page.keyboard.press("Enter")
+    expect(page.locator(".tile").first).to_be_visible()
+    expect(page.locator("#help")).to_be_hidden()

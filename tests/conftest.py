@@ -121,6 +121,9 @@ def make_settings(data_dir: Path, **overrides: object) -> Settings:
         rl_games_per_player_hour=0,
         rl_events_per_player_s=0,
         rl_requests_per_ip_min=0,
+        rl_recoveries_per_ip_hour=0,
+        rl_recoveries_per_nickname_hour=0,
+        rl_recovery_codes_per_player_hour=0,
         rl_queue_joins_per_player_hour=0,
     )
     values.update(overrides)

@@ -32,6 +32,9 @@ class Settings:
     rl_games_per_player_hour: int = 30
     rl_events_per_player_s: int = 1
     rl_requests_per_ip_min: int = 300
+    rl_recoveries_per_ip_hour: int = 5         # tries to bring a player back with a recovery code
+    rl_recoveries_per_nickname_hour: int = 10  # the same, per nickname tried, across all IPs
+    rl_recovery_codes_per_player_hour: int = 5
     event_retention_days: int = 90
     board_limit: int = 100
     plaus_max_wpm: float = 20.0  # plausibility: provisional until real play data (docs/spike-report.md)

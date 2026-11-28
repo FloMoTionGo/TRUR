@@ -4,6 +4,7 @@ import { api, ApiError } from "./api.js";
 import { notify, startGame } from "./game.js";
 import { showHelpOnce } from "./help.js";
 import { leaveMatch, openMatch, resumeMatch } from "./match.js";
+import { setupRecovery } from "./recovery.js";
 import { showScreen, showStatus } from "./screens.js";
 
 const THEME_KEY = "trur-theme";
@@ -54,6 +55,7 @@ function askNickname() {
   const error = document.getElementById("nick-error");
   showScreen("nickname");
   input.focus();
+  setupRecovery(play); // a returning player with a recovery code: no rules, straight to the game
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.hidden = true;

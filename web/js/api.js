@@ -34,6 +34,8 @@ async function request(method, path, body) {
 export const api = {
   me: () => request("GET", "/api/users/me"),
   stats: () => request("GET", "/api/users/me/stats"),
+  recoveryCode: () => request("POST", "/api/users/me/recovery", {}),
+  recover: (nickname, code) => request("POST", "/api/users/recover", { nickname, code }),
   register: (nickname) => request("POST", "/api/users", { nickname }),
   currentGame: (mode) => request("GET", `/api/games/current?mode=${encodeURIComponent(mode)}`),
   newGame: (mode) => request("POST", "/api/games", { mode }),

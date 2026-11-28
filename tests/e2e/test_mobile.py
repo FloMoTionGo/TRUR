@@ -909,3 +909,33 @@ def test_u2_under_reduced_motion_nothing_moves(phone: Page, live_server, lex: Le
     # and the styles agree, should a pop be asked for anyway
     phone.evaluate("""() => { document.querySelector('.tile[data-row="4"][data-col="0"]').dataset.pop = "a"; }""")
     assert phone.evaluate(ANIMS) == ["none", "none"]
+
+
+# --- B1: the recovery code ---
+
+def test_b1_saving_and_recovering_fit_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex)
+    press(phone.locator(SEL.format("boards-open")))
+    press(phone.get_by_role("tab", name="You", exact=True))
+    press(phone.locator(SEL.format("save-open")))
+    expect(phone.locator(SEL.format("save-code"))).to_have_text("lodi-banu-kefa-tumo")
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone, code=SEL.format("save-code"))
+        assert l1(s) == [] and l3(s) == [], width
+        left, _, right, _ = s["named"]["code"]["rect"]
+        assert left >= 0 and right <= width, width
+
+
+def test_b1_the_recovery_form_fits_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready="#nick", nickname=None)
+    press(phone.locator(SEL.format("recover-open")))
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone, send=SEL.format("recover-submit"), toggle=SEL.format("recover-open"))
+        assert l1(s) == [] and l3(s) == [], width
+        for name in ("send", "toggle"):
+            left, top, right, bottom = s["named"][name]["rect"]
+            assert left >= 0 and right <= width, (name, width)
+        send = s["named"]["send"]["rect"]
+        assert send[3] - send[1] >= 44 - 0.5

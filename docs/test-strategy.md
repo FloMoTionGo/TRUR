@@ -166,6 +166,7 @@ E2E against a mocked API (see §5).
 - **Players:**
   - `POST /api/users` → sets the cookie and returns 201 `{nickname}`. The database stores `sha256(token)`, never the token.
   - `GET /api/users/me` → the nickname, or 401 without a cookie.
+  - `POST /api/users/me/recovery` and `POST /api/users/recover` → a code of four made-up words, stored only as a salted scrypt hash; recovering signs a second browser in as the same player and leaves the first signed in; an unknown nickname, a player without a code and a wrong code answer the same 403; a new code ends the old one; guessing is limited per IP and per nickname; a signed-in browser is refused before the code is read.
   - `GET /api/users/me/stats` → the caller's own daily record, whatever the query string says; 401 without a cookie, as above.
   - `POST /api/users` with a valid cookie → 409 `already_registered`.
   - A game endpoint with no cookie or an unknown token → 401, and no player is created.

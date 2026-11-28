@@ -56,6 +56,7 @@ TRUR/
 │  ├─ js/boards.js         monthly + daily boards with the "You" tab, past answers view
 │  ├─ js/effects.js        feedback when a word lands: tile pop, score count-up, block burst, phone buzz; all off under reduced motion
 │  ├─ js/help.js           "How to play" <dialog>: once after the nickname screen, and from the "?" in the action area
+│  ├─ js/recovery.js       the recovery code: "Save my player" on the You tab, the recovery form on the nickname screen
 │  ├─ js/share.js          a daily result as text without spoilers; share sheet on touch, clipboard elsewhere
 │  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge
 │  ├─ js/events.js         batches tile events (≤50, ≥1 s apart)
@@ -288,6 +289,8 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 - Words are UPPERCASE in responses.
 - Game, user, event and answers endpoints identify the player by the cookie. Rankings, answers and healthz need no cookie.
 
+**Recovery code (S2, todo B1):** four made-up words such as `lodi-banu-kefa-tumo`, about 2^50 codes. That is out of reach through the rate-limited route but too few to store as a plain SHA-256, so the code is stored as scrypt (n = 2^14, r = 8, p = 1) with a salt per player, and recovering takes the nickname too, which names the row to check. A try for an unknown nickname costs the same scrypt. A player keeps at most 10 recovered browsers; the oldest token goes first.
+
 **Cookie (S2):** `trur_token=<43 chars>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000` (400 days).
 
 **Error envelope.** Every non-2xx response has this shape, including validation errors and 500s:
@@ -348,6 +351,8 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 | --- | --- | --- | --- |
 | `POST /api/users` | `{"nickname": str}`, matching `^[A-Za-z0-9_-][A-Za-z0-9 _-]{1,14}[A-Za-z0-9_-]$` with no double spaces | 201 `{"nickname"}` + Set-Cookie | 409 `already_registered` (a valid cookie was sent), 409 `nickname_taken` (the folded key collides), 422 `invalid_nickname` / `nickname_not_allowed`, 429 (5 per hour per IP) |
 | `GET /api/users/me` | – | 200 `{"nickname"}` | 401: the frontend shows the nickname prompt |
+| `POST /api/users/me/recovery` | `{}` | 200 `{"code"}`: a new recovery code of four made-up words, shown this once; it replaces the old one. Only `scrypt(code, salt)` is stored | 401; 429 (5 per hour per player) |
+| `POST /api/users/recover` | `{"nickname": str, "code": str}` | 200 `{"nickname"}` + Set-Cookie: this browser gets a token of its own for that player (table `user_tokens`), and the player's other browsers stay signed in | 409 `already_registered` (a valid cookie was sent; the code isn't looked at); 403 `recovery_failed`, the same for an unknown nickname, a player without a code and a wrong code; 429 (5 tries per hour per IP, 10 per hour per nickname, right or wrong) |
 | `GET /api/users/me/stats` | – | 200 `{"played","won","current_streak","best_streak","best_score","longest_word","days":[{"date","played","won"}],"server_time"}`: the caller's own daily record (`stats.py`); `days` is the last 30 UTC days, today last. `server_time` is the app clock's UTC timestamp, which the page uses to count down to the next daily | 401 |
 | `POST /api/games` | `{"mode":"free"\|"daily"}` | 201 GameState for a new game; 200 with the existing GameState if a daily game for today already exists, open or over | 401; 429 `limit_reached` for the 21st free game today, which leaves the open game untouched; 429 at 30 calls per hour per player; 503 `no_pair_available` |
 | `GET /api/games/current?mode=` | `mode` required | 200 `{"game": GameState \| null}`. Only open games are returned; games from a past day are closed first | 401 |

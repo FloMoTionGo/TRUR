@@ -78,6 +78,8 @@ def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
 
 STATES = {
     "nickname": State("#nick", setup=lambda api: setattr(api, "nickname", None)),
+    "recover": State("#recover-code", setup=lambda api: setattr(api, "nickname", None),
+                     act=lambda page: page.locator(SEL.format("recover-open")).click()),
     "game-6x6": State(".tile"),
     "selected": State('.tile[data-state="selected"]', act=lambda page: tap(page, GE, AR)),
     "rejected-toast": State(SEL.format("toast"), act=lambda page: submit_paused(page, *GSAS), paused=True),

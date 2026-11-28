@@ -77,7 +77,20 @@
       <p class="nick-help">3–16 characters: letters, digits, space, _ and -</p>
       <p class="nick-error" id="nick-error" role="alert" hidden></p>
     </form>
-    <p class="privacy" data-testid="privacy">Your browser keeps a cookie so you stay the same player. Your moves are logged to run the game and kept 90 days. Your IP address is never stored. To have your nickname and games deleted, ask the game’s owner.</p>
+    <form class="nick-form" id="recover-form" novalidate hidden>
+      <label for="recover-nick">Nickname</label>
+      <div class="nick-row">
+        <input id="recover-nick" name="nickname" type="text" maxlength="16" autocomplete="nickname" required>
+      </div>
+      <label for="recover-code">Recovery code</label>
+      <div class="nick-row">
+        <input id="recover-code" name="code" type="text" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <button type="submit" class="button button-primary" data-testid="recover-submit">Bring back</button>
+      </div>
+      <p class="nick-error" id="recover-error" role="alert" hidden></p>
+    </form>
+    <button type="button" class="link-button recover-open" data-testid="recover-open">I have a recovery code</button>
+    <p class="privacy" data-testid="privacy">Your browser keeps a cookie so you stay the same player. Your moves are logged to run the game and kept 90 days. Your IP address is never stored. A recovery code, if you make one, lets anyone who has it and your nickname play as you; it is stored only in scrambled form. To have your nickname and games deleted, ask the game’s owner.</p>
   </section>
 
   <section class="screen" id="screen-game" hidden>
@@ -195,6 +208,18 @@
       </div>
       <section class="boards-you" id="boards-you" aria-label="Your daily record" hidden>
         <div class="stats" data-testid="stats-you"></div>
+        <div class="save" data-testid="save">
+          <p class="save-text">Your player lives in this browser’s cookie. A recovery code brings it back if the cookie is lost, or onto another device.</p>
+          <button type="button" class="button" data-testid="save-open">Save my player</button>
+          <div class="save-box" data-testid="save-box" hidden>
+            <div class="save-line">
+              <strong class="save-code" data-testid="save-code"></strong>
+              <button type="button" class="button" data-testid="save-copy">Copy</button>
+            </div>
+            <p class="save-text">Write it down: it is shown only now. On the nickname screen, your nickname and this code sign a browser in as you. A new code ends this one.</p>
+          </div>
+          <p class="nick-error" data-testid="save-error" role="alert" hidden></p>
+        </div>
       </section>
       <div class="boards-top">
         <button type="button" class="day-button" data-testid="boards-prev" aria-label="Previous">

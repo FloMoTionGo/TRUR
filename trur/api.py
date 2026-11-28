@@ -108,6 +108,13 @@ class NewUser(Strict):
     nickname: str
 
 
+class Recovery(Strict):
+    """A nickname and its recovery code. Both are capped well above any real value, and checked by auth.recover."""
+
+    nickname: Annotated[str, Field(max_length=64)]
+    code: Annotated[str, Field(max_length=128)]
+
+
 GameMode = Literal["free", "daily"]
 
 
@@ -185,10 +192,44 @@ def register(
     # Counted only for valid nicknames, so typos don't use up the hour; a taken nickname still counts.
     limiter.check(f"players:{client_ip(request, s.trust_fly_client_ip)}", s.rl_new_players_per_ip_hour, 3600)
     token = auth.create_user(conn, nickname, now)
+    _set_player_cookie(response, token, s)
+    return {"nickname": nickname}
+
+
+def _set_player_cookie(response: Response, token: str, s: Settings) -> None:
     response.set_cookie(
         auth.COOKIE, token, max_age=auth.COOKIE_MAX_AGE, path="/",
         secure=s.cookie_secure, httponly=True, samesite="lax",
     )
+
+
+@router.post("/api/users/me/recovery", dependencies=POST)
+def new_recovery_code(
+    body: EndGame, conn: Conn, s: Cfg, player: Player, limiter: Limiter,
+    blocklist: Annotated[frozenset[str], Depends(get_blocklist)],
+) -> dict:
+    """A new recovery code for the caller, shown this once. It replaces the old one (todo B1)."""
+    limiter.check(f"recovery-code:{player['id']}", s.rl_recovery_codes_per_player_hour, 3600)
+    return {"code": auth.set_recovery_code(conn, player["id"], blocklist)}
+
+
+@router.post("/api/users/recover", dependencies=POST)
+def recover(body: Recovery, request: Request, response: Response, conn: Conn, s: Cfg, now: Now, limiter: Limiter) -> dict:
+    """Make this browser the player a nickname and recovery code belong to.
+
+    A browser that already has a player is refused before the code is looked at, as registering is.
+    Every try counts against the IP and against the nickname tried, right or wrong, and the answer for
+    an unknown nickname, a player without a code and a wrong code is the same 403.
+    """
+    if auth.user_for_token(conn, request.cookies.get(auth.COOKIE)) is not None:
+        raise ApiError(409, "already_registered", "This browser already has a player.")
+    limiter.check(f"recover:{client_ip(request, s.trust_fly_client_ip)}", s.rl_recoveries_per_ip_hour, 3600)
+    limiter.check(f"recover-nick:{auth.fold_nickname(body.nickname)}", s.rl_recoveries_per_nickname_hour, 3600)
+    found = auth.recover(conn, body.nickname, body.code, now)
+    if found is None:
+        raise ApiError(403, "recovery_failed", "That nickname and code don't match.")
+    token, nickname = found
+    _set_player_cookie(response, token, s)
     return {"nickname": nickname}
 
 

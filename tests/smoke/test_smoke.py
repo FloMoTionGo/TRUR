@@ -76,7 +76,7 @@ def test_monthly_board_rows(site: httpx.Client, today: datetime) -> None:
     r = site.get("/api/rankings", params={"mode": "free", "month": month})
     assert r.status_code == 200
     assert r.json()["month"] == month
-    assert all(set(row) == {"rank", "nickname", "score"} for row in r.json()["entries"])
+    assert all(set(row) == {"rank", "nickname", "score", "hints"} for row in r.json()["entries"])  # hints: todo H1
 
 
 def test_daily_answers_open_after_the_day(site: httpx.Client, today: datetime) -> None:

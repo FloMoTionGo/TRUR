@@ -25,6 +25,7 @@ from trur.solver import load_lexicon
 log = logging.getLogger("trur")
 
 MIN_SQLITE = (3, 37, 0)  # STRICT tables
+ASSETS = "v2"  # the prefix index.html loads its files under; see create_app
 
 
 def _startup(app: FastAPI) -> None:
@@ -120,5 +121,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None, rng
     app.add_middleware(InternalErrors)
     app.add_middleware(SecurityHeaders, hsts=settings.hsts)
     if settings.web_dir.is_dir():  # web/ is the only static root (S9); mounted last so the API wins
+        # The page loads its stylesheet, scripts and font under this prefix: the same files at a second
+        # address. Until 2026-11-29 they were served without Cache-Control, so browsers kept them for days
+        # by guesswork and drew the redesigned page with the old stylesheet. A new address has no cached
+        # copy. They are sent with no-cache now, so the prefix only changes again if that is ever lost.
+        app.mount(f"/{ASSETS}", StaticFiles(directory=settings.web_dir), name="assets")
         app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
     return app

@@ -71,6 +71,7 @@ def join(page: Page) -> None:
     queued player without a stream is dropped once the fake clock jumps past MATCH_STREAM_GONE_S."""
     with page.expect_response(lambda r: "/api/match/stream" in r.url and r.status == 200):
         page.locator(SEL.format("mode-match")).click()
+        page.locator(SEL.format("hints-go")).click()  # the opener's hints dialog, or "Join" for a forming match (H1)
 
 
 @pytest.mark.parametrize("second", ["desktop", "se-bars"])

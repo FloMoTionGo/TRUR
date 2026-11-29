@@ -47,7 +47,7 @@
       <button type="button" class="button bar-back" data-testid="answers-back" data-answers-only hidden>Back to game</button>
       <button type="button" class="button bar-back" data-testid="boards-back" data-boards-only hidden>Back to game</button>
       <nav class="modes" aria-label="Mode" data-modes-only hidden>
-        <button type="button" data-mode="free" aria-current="page">Free</button>
+        <button type="button" data-mode="free" data-testid="mode-free" aria-current="page">Free</button>
         <button type="button" data-mode="daily" data-testid="mode-daily">Daily</button>
         <button type="button" data-mode="match" data-testid="mode-match">Multi</button>
       </nav>
@@ -127,6 +127,7 @@
         <span id="chips"></span>
         <span class="preview" id="preview" data-empty="true">Click or type tiles to build a word</span>
       </div>
+      <button type="button" class="button legend-open" data-testid="legend-open" data-legend-open aria-haspopup="dialog" hidden>Legend</button>
       <button type="button" class="icon-button help-open" data-testid="help-open" aria-label="How to play" aria-haspopup="dialog">?</button>
       <button type="button" class="button" data-testid="end">End</button>
       <button type="button" class="button" data-testid="clear">Clear</button>
@@ -326,6 +327,7 @@
       <div class="solution-word">
         <span class="preview" id="m-preview" data-testid="m-preview" data-empty="true">Click tiles to build a word</span>
       </div>
+      <button type="button" class="button legend-open" data-testid="m-legend-open" data-legend-open aria-haspopup="dialog" hidden>Legend</button>
       <button type="button" class="button button-showcase" data-testid="m-showcase-button">Showcase word</button>
       <button type="button" class="button" data-testid="m-clear">Clear</button>
       <button type="button" class="button button-primary" data-testid="m-submit">Submit</button>
@@ -388,6 +390,34 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
+</dialog>
+<dialog class="help hints" id="hints" aria-labelledby="hints-title">
+  <div class="help-top">
+    <h2 class="help-title" id="hints-title" data-testid="hints-title">Hints</h2>
+    <button type="button" class="sheet-close" data-testid="hints-close" aria-label="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <p class="help-daily" data-testid="hints-text"></p>
+  <ul class="hints-list">
+    <li><label class="hint-opt" for="hint-shade"><input type="checkbox" id="hint-shade" data-hint="shade"><span><strong>Colour gradient</strong>The more words use a pair, the stronger its colour.</span></label></li>
+    <li><label class="hint-opt" for="hint-grey"><input type="checkbox" id="hint-grey" data-hint="grey"><span><strong>Grey unused pairs</strong>Pairs that are in no word turn grey.</span></label></li>
+    <li><label class="hint-opt" for="hint-counts"><input type="checkbox" id="hint-counts" data-hint="counts"><span><strong>Numbers</strong>Each pair shows how many words use it.</span></label></li>
+    <li><label class="hint-opt" for="hint-starts"><input type="checkbox" id="hint-starts" data-hint="starts"><span><strong>Start pairs</strong>An orange border where a word starts.</span></label></li>
+  </ul>
+  <div class="hints-actions">
+    <button type="button" class="button" data-testid="hints-cancel">Cancel</button>
+    <button type="button" class="button button-primary" data-testid="hints-go">Start</button>
+  </div>
+</dialog>
+<dialog class="help legend" id="legend" aria-labelledby="legend-title">
+  <div class="help-top">
+    <h2 class="help-title" id="legend-title">Legend</h2>
+    <button type="button" class="sheet-close" data-testid="legend-close" data-legend-close aria-label="Close" autofocus>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <ul class="legend-list" data-testid="legend-list"></ul>
 </dialog>
 <dialog class="help" id="help" aria-labelledby="help-title">
   <div class="help-top">

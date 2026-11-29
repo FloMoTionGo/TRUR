@@ -4,6 +4,7 @@
 import { api, ApiError } from "./api.js";
 import { startGame } from "./game.js";
 import { buildGrid, fitGrid, observeGrid } from "./grid.js";
+import { agreeToHints, chooseHints, hintsText, paintHints, setLegend } from "./hints.js";
 import { showScreen } from "./screens.js";
 import { openStream } from "./stream.js";
 
@@ -73,20 +74,42 @@ const errorText = (err) => (err instanceof ApiError ? err.message : "Something w
 
 // --- entry points (main.js) ---
 
-// The Multi button: join the queue, or come back to the match this player is already in.
+// The Multi button: come back to the queue or match this player is already in, or join the queue. Whoever
+// finds it empty opens the next match and chooses its hints; whoever finds a match forming is shown its
+// hints first, and joining is agreeing to them (H1). Backing out leaves the player where they were.
 export async function openMatch() {
-  markMode();
-  try {
-    applyView(await api.matchQueue());
-  } catch (err) {
-    if (!(err instanceof ApiError && err.code === "in_match")) return showJoinError(err);
+  for (let tries = 0; tries < 3; tries += 1) {
+    let view;
     try {
-      applyView(await api.matchCurrent());
-    } catch (again) {
-      return showJoinError(again);
+      view = await api.matchCurrent();
+    } catch (err) {
+      markMode();
+      return showJoinError(err);
     }
+    if (view.state !== "idle") {
+      markMode();
+      applyView(view);
+      if (ACTIVE.has(phase)) connect();
+      return;
+    }
+    const names = view.forming
+      ? await agreeToHints(view.forming)
+      : await chooseHints("match", "You open the next match: players who join see your choice first and agree by joining.");
+    if (names === null) return;
+    try {
+      view = await api.matchQueue(names);
+    } catch (err) {
+      if (err instanceof ApiError && (err.code === "hints_differ" || err.code === "in_match")) continue; // it changed meanwhile: look again
+      markMode();
+      return showJoinError(err);
+    }
+    markMode();
+    applyView(view);
+    if (ACTIVE.has(phase)) connect();
+    return;
   }
-  if (ACTIVE.has(phase)) connect();
+  markMode();
+  showMessage("Couldn’t join", "The waiting match kept changing. Try again.");
 }
 
 function showJoinError(err) {
@@ -201,7 +224,7 @@ function onEvent(name, data) {
     case "server_busy":
       return showMessage("Server busy", "Try again later.");
     case "match_found":
-      match = matchFor(data.match_id, data.players);
+      match = matchFor(data.match_id, data.players, data.hints);
       phase = "countdown";
       startsAt = at(data.starts_in_ms);
       announce("status", `Match found: ${data.players.join(", ")}.`);
@@ -209,6 +232,7 @@ function onEvent(name, data) {
     case "match_cancelled":
       return showMessage("Match cancelled", "No board could be picked for this match. Try again.");
     case "start":
+      match.hintGrids = data.hint_grids || null;
       return startPlay(data.word1, data.word2, null, data.ends_in_ms);
     case "tiles":
       return applyChanges(data.changes);
@@ -239,20 +263,22 @@ function applyView(view) {
   switch (view.state) {
     case "queued":
       phase = "queued";
-      queue = { waiting: view.queue.waiting, fillAt: at(view.queue.fill_ends_in_ms), timeoutAt: at(view.queue.timeout_in_ms) };
+      queue = { waiting: view.queue.waiting, fillAt: at(view.queue.fill_ends_in_ms), timeoutAt: at(view.queue.timeout_in_ms),
+        hints: view.queue.hints || [] };
       return renderLobby();
     case "forming":
       phase = "forming";
-      match = matchFor(m.match_id, m.players);
+      match = matchFor(m.match_id, m.players, m.hints);
       return renderLobby();
     case "countdown":
       phase = "countdown";
-      match = matchFor(m.match_id, m.players);
+      match = matchFor(m.match_id, m.players, m.hints);
       startsAt = at(m.starts_in_ms);
       return renderLobby();
     case "running":
     case "voting":
-      match = matchFor(m.match_id, m.players);
+      match = matchFor(m.match_id, m.players, m.hints);
+      match.hintGrids = m.hint_grids || null;
       match.locked = new Set(m.locked.map(([row, col]) => `${row},${col}`));
       match.found = m.found;
       match.showcase = m.showcase;
@@ -265,10 +291,13 @@ function applyView(view) {
   }
 }
 
-function matchFor(id, players) {
-  if (match && match.id === id) return { ...match, players };
-  return { id, players, word1: null, word2: null, pct: null, locked: new Set(), found: [], showcase: null };
+function matchFor(id, players, hints = []) {
+  if (match && match.id === id) return { ...match, players, hints };
+  return { id, players, hints, hintGrids: null, word1: null, word2: null, pct: null, locked: new Set(), found: [], showcase: null };
 }
+
+// "Hints: numbers, start pairs marked." under the queue and the 3-2-1, so everyone knows what they play with
+const hintsLine = (names) => (names && names.length ? ` Hints: ${hintsText(names)}.` : "");
 
 // --- queue, match found and 3-2-1 ---
 
@@ -284,9 +313,9 @@ function renderLobby() {
     count.hidden = true;
     players.hidden = true;
     const fill = queue.fillAt === null ? null : secondsLeft(queue.fillAt);
-    setText(text, fill !== null
+    setText(text, (fill !== null
       ? `${queue.waiting} players waiting. The match starts in ${fill} s.`
-      : "Waiting for a second player. The match starts as soon as someone joins.");
+      : "Waiting for a second player. The match starts as soon as someone joins.") + hintsLine(queue.hints));
     cancel.hidden = false;
     setText(cancel, "Cancel");
   } else {
@@ -306,7 +335,7 @@ function renderLobby() {
       const s = secondsLeft(startsAt);
       count.hidden = false;
       setText(count, s > 0 ? String(s) : "GO");
-      setText(text, "The grid appears at GO. 3 minutes, then a vote on showcase words.");
+      setText(text, `The grid appears at GO. 3 minutes, then a vote on showcase words.${hintsLine(match.hints)}`);
     } else {
       count.hidden = true;
       setText(text, "Picking a board…");
@@ -383,7 +412,8 @@ function paintTile(tile) {
   else tile.removeAttribute("aria-disabled");
   if (tile.dataset.state !== "rejected") tile.dataset.state = on ? "selected" : "default";
   tile.setAttribute("aria-pressed", String(on));
-  tile.setAttribute("aria-label", `${tile.textContent}, ${pct} percent${locked ? ", used by you" : ""}`);
+  const hint = tile.dataset.hintText ? `, ${tile.dataset.hintText}` : "";
+  tile.setAttribute("aria-label", `${tile.dataset.pair}, ${pct} percent${locked ? ", used by you" : ""}${hint}`);
 }
 
 function wordList(words) {
@@ -396,6 +426,8 @@ function wordList(words) {
 
 function render() {
   if (!match || !match.word1) return;
+  paintHints(grid, match.hints || [], match.hintGrids || null); // before the tiles: their names tell the hints
+  setLegend(byTestId("m-legend-open"), match.hintGrids ? match.hints : []);
   for (const tile of grid.querySelectorAll(".tile")) paintTile(tile);
   const word = selection.map(pairOf).join("");
   const preview = $("m-preview");
@@ -447,7 +479,7 @@ grid.addEventListener("click", (event) => {
   if (!tile || phase !== "running" || busy) return;
   const row = Number(tile.dataset.row);
   const col = Number(tile.dataset.col);
-  if (match.locked.has(key(row, col))) return popup("note", `You already used ${tile.textContent}`, "Each tile once per player; the others still can.");
+  if (match.locked.has(key(row, col))) return popup("note", `You already used ${tile.dataset.pair}`, "Each tile once per player; the others still can.");
   const i = selectedIndex(row, col);
   selection = i >= 0 ? selection.filter((_, j) => j !== i) : [...selection, [row, col]];
   return render();
@@ -476,6 +508,7 @@ async function send(kind) {
       if (result.status === "accepted") {
         lock(tiles);
         match.found = [...match.found, result.word];
+        if (result.hint_grids) match.hintGrids = result.hint_grids; // one word fewer for this player to find
         applyChanges(result.changes);
         announce("status", `${result.word} accepted.`);
       } else if (result.status === "duplicate") {

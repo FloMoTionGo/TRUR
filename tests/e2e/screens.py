@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import FakeApi, long_board, long_words
+from trur import hints as hint_rules
 from trur.solver import Lexicon
 
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)  # the FakeClock start, a Sunday
@@ -115,6 +116,30 @@ def running(api: FakeApi) -> None:
     api.match_view = match_view("running", **board())
 
 
+ALL_HINTS = ["shade", "grey", "counts", "starts"]
+
+
+def hinted(api: FakeApi) -> None:
+    """A free game started with every hint on, one word in."""
+    api.hints = list(ALL_HINTS)
+    api.found.append("GEAR")
+
+
+def running_with_hints(api: FakeApi) -> None:
+    """The match above, opened with numbers and start pairs: this player's own numbers, two words in."""
+    names = ["counts", "starts"]
+    grids = hint_rules.grids(hint_rules.to_mask(names), "GARDEN", "SUMMER", api.answers, ["GEAR", "DEER"])
+    api.match_view = match_view("running", **board(), hints=names, hint_grids=grids)
+
+
+def open_legend(page: Page) -> None:
+    page.locator(SEL.format("legend-open")).click()
+
+
+def ask_hints(page: Page) -> None:
+    page.locator(SEL.format("mode-free")).click()  # no open free game: a new one offers its hints first
+
+
 def voting(api: FakeApi) -> None:
     candidates = [{"id": "c1", "word": "NEARER"}, {"id": "c2", "word": "RERUNS"}, {"id": "c3", "word": "GENRES"}]
     api.match_view = match_view("voting", **board(vote={"ends_in_ms": 25_000, "candidates": candidates, "voted": False}))
@@ -182,6 +207,10 @@ STATES = {
     "results": State(f'{SEL.format("res-players")} li', setup=results, path=f"/#match/{MATCH_ID}"),
     "boards-friends": State(f'{SEL.format("friends-rows")} tr', setup=friends, act=open_friends),
     "friends-none": State(SEL.format("friends-new"), act=open_friends),
+    "game-hints": State("#grid .tile .hint-n", setup=hinted),
+    "legend": State(f'{SEL.format("legend-list")} li', setup=hinted, act=open_legend),
+    "hints-dialog": State(SEL.format("hints-go"), act=ask_hints),
+    "match-hints": State("#m-grid .tile .hint-n", setup=running_with_hints),
     "boards-you": State(f'{SEL.format("stats-you")} [data-stat]', setup=lambda api: daily(api, over=True), act=open_you),
 }
 

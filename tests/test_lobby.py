@@ -315,7 +315,7 @@ def test_forming_publishes_nothing_until_the_board_is_picked(lobby: Lobby, clock
     assert state(lobby, clock, "A") == "countdown"
     clock.advance(0.001)
     drive(lobby, clock)
-    assert hub.sent[-1] == (["A", "B"], "start", {"word1": "GARDEN", "word2": "SUMMER", "ends_in_ms": match.DURATION_S * 1000})
+    assert hub.sent[-1] == (["A", "B"], "start", {"word1": "GARDEN", "word2": "SUMMER", "ends_in_ms": match.DURATION_S * 1000, "hint_grids": None})
     assert state(lobby, clock, "A") == "running"
 
 

@@ -81,7 +81,7 @@ for (const button of document.querySelectorAll(".modes button")) {
     if (button.dataset.mode === "match") return openMatch();
     try {
       await leaveMatch(); // leaves the queue; a running match goes on and Multi returns to it
-      await startGame(button.dataset.mode);
+      await startGame(button.dataset.mode, true); // a new free game offers its hints first
     } catch (err) {
       notify(`Couldn’t open ${button.textContent}`, err instanceof ApiError ? err.message : "Something went wrong.");
     }

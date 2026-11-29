@@ -318,7 +318,7 @@ EVENTS = {  # docs/multiplayer.md §6.5
     "snapshot": VIEW,
     "queue": {"waiting", "fill_ends_in_ms"},
     "match_found": {"match_id", "players", "starts_in_ms", "hints"},
-    "start": {"word1", "word2", "ends_in_ms"},
+    "start": {"word1", "word2", "ends_in_ms", "hint_grids"},
     "tiles": {"changes", "changes[].row", "changes[].col", "changes[].pct"},
     "found": {"nickname", "letters"},
     "showcase": {"nickname"},

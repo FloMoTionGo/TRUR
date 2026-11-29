@@ -368,7 +368,11 @@ class Lobby:
             return
         if room.state == "countdown" and now >= m.starts_at:
             room.state = "running"
-            self.hub.publish(room.players, "start", {"word1": m.word1, "word2": m.word2, "ends_in_ms": ms_until(m.ends_at, now)})
+            # nobody has found a word yet, so the hints' numbers are the same for every player
+            self.hub.publish(room.players, "start", {
+                "word1": m.word1, "word2": m.word2, "ends_in_ms": ms_until(m.ends_at, now),
+                "hint_grids": hints.grids(m.hints, m.word1, m.word2, m.answers, ()),
+            })
         if room.state == "running" and not room.warned and now >= m.ends_at - timedelta(seconds=match.WARNING_S):
             room.warned = True
             self.hub.publish(room.players, "warning", {"ends_in_ms": ms_until(m.ends_at, now)})

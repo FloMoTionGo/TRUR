@@ -30,6 +30,7 @@ export function buildGrid(el, word1, word2) {
       tile.dataset.col = String(col);
       tile.dataset.state = "default";
       tile.textContent = colLetter + rowLetter;
+      tile.dataset.pair = colLetter + rowLetter; // the letters, also once a hint adds a number to the tile
       tile.setAttribute("aria-pressed", "false");
       el.append(tile);
     });

@@ -6,6 +6,7 @@ import { addDays, dayLabel, showAnswers, showBoards } from "./boards.js";
 import { burst, buzz, popTiles, setCount } from "./effects.js";
 import { logEvent } from "./events.js";
 import { buildGrid, fitGrid, observeGrid, PHONE_QUERY } from "./grid.js";
+import { chooseHints, paintHints, setLegend } from "./hints.js";
 import { popScreen, showScreen } from "./screens.js";
 import { share, shareText } from "./share.js";
 import { openSheet } from "./sheet.js";
@@ -58,12 +59,17 @@ function announce(kind, text) {
 const pair = ([row, col]) => game.word1[col] + game.word2[row];
 const isSelected = (row, col) => selection.findIndex(([r, c]) => r === row && c === col);
 
+const BOARD_NOTE = "A score played with hints is marked on the leaderboard.";
+
 // Free resumes the open game or starts one. Daily always asks for today's game, which the
-// server creates once and then returns, open or over.
-export async function startGame(mode) {
+// server creates once and then returns, open or over. With `ask`, a new free game offers the hints
+// first (H1); backing out of that dialog starts the game without any.
+export async function startGame(mode, ask = false) {
   if (mode === "daily") return show(await api.newGame("daily"));
   const current = await api.currentGame("free");
-  show(current.game || (await api.newGame("free")));
+  if (current.game) return show(current.game);
+  const names = ask ? await chooseHints("free game", BOARD_NOTE, "No hints") : null;
+  show(await api.newGame("free", names || []));
 }
 
 function show(state) {
@@ -80,6 +86,8 @@ function show(state) {
   if (streakFor !== game.game_id) loadStats(); // the header's streak badge, once per game
   streakFor = game.game_id;
   buildGrid(grid, game.word1, game.word2);
+  paintHints(grid, game.hints || [], game.hint_grids || null);
+  setLegend(byTestId("legend-open"), game.hint_grids ? game.hints : []);
   render();
   showScreen("game");
   fitGrid(grid); // the grid was built while hidden; on phones it can only be measured now
@@ -93,9 +101,12 @@ const isWon = () => game.mode === "daily" && game.won;
 
 // A past day replayed from Past answers (L6). The answers screen sits over the game screen: taking the new
 // game and going back shows it.
-async function startArchive(day) {
+async function startArchive(day, open = false) {
+  // an open replay goes on with the hints it has; a new one offers them first
+  const names = open ? [] : await chooseHints(`replay of ${dayLabel(day)}`, "A replayed day counts for no board.");
+  if (names === null) return;
   try {
-    game = await api.archiveGame(day);
+    game = await api.archiveGame(day, names);
     popScreen();
   } catch (err) {
     showToast("rejected", "Couldn’t start that day", err instanceof ApiError ? err.message : "Something went wrong.");
@@ -164,6 +175,9 @@ function render() {
     tile.dataset.state = on ? "selected" : "default";
     tile.setAttribute("aria-pressed", String(on));
     tile.disabled = game.game_over;
+    // a hint's number and border are told with the tile's letters (js/hints.js)
+    if (tile.dataset.hintText) tile.setAttribute("aria-label", `${tile.dataset.pair}, ${tile.dataset.hintText}`);
+    else tile.removeAttribute("aria-label");
   }
   chips.replaceChildren(...selection.map((t) => {
     const chip = document.createElement("span");
@@ -265,7 +279,7 @@ function typingAllowed(event) {
 // The first tile with these two letters that isn't picked yet: a pair can be on the grid twice.
 function tileFor(letters) {
   return [...grid.querySelectorAll(".tile")].find((tile) =>
-    tile.textContent === letters && isSelected(Number(tile.dataset.row), Number(tile.dataset.col)) < 0);
+    tile.dataset.pair === letters && isSelected(Number(tile.dataset.row), Number(tile.dataset.col)) < 0);
 }
 
 document.addEventListener("keydown", (event) => {
@@ -326,6 +340,10 @@ submitButton.addEventListener("click", async () => {
     });
     if (result.status === "accepted") {
       game.found = [...game.found, { word: result.word, points: result.points }];
+      if (result.hint_grids) { // one word fewer to find: the hints' numbers drop
+        game.hint_grids = result.hint_grids;
+        paintHints(grid, game.hints, game.hint_grids);
+      }
       const reached = rank();
       const up = reached.at > rankBefore;
       flashFound(result.points, up ? reached.name : "");
@@ -390,8 +408,12 @@ byTestId("end").addEventListener("click", async () => {
 byTestId("new-game").addEventListener("click", async () => {
   try {
     if (game && game.mode === "daily" && nextReady) await startGame("daily"); // midnight UTC has passed
-    else if (game && game.mode === "daily") await startGame("free"); // one daily game a day: offer free play
-    else show(await api.newGame("free"));
+    else if (game && game.mode === "daily") await startGame("free", true); // one daily game a day: offer free play
+    else {
+      const names = await chooseHints("free game", BOARD_NOTE);
+      if (names === null) return; // backed out: the finished game stays on screen
+      show(await api.newGame("free", names));
+    }
   } catch (err) {
     showToast("rejected", "Couldn’t start a game", err instanceof ApiError ? err.message : "Something went wrong.");
   }

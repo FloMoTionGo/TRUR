@@ -1,8 +1,10 @@
 // The letter grid: its tiles and their size (docs/mobile.md §5.2). Shared with multiplayer (M6).
 // Sizes reach the page only as custom properties on the grid; the numbers come from app.css.
 
-// Portrait phones. Keep in step with the (max-width: 639px) block in app.css.
-export const PHONE_QUERY = "(max-width: 639px)";
+// The phone rules: narrow, or under 640 px high. Keep in step with the phone blocks in app.css.
+export const PHONE_QUERY = "(max-width: 639px), (max-height: 639px)";
+// A phone on its side or a short desktop window: grid left, the rest right (app.css, the landscape block).
+export const LANDSCAPE_QUERY = "(min-width: 640px) and (max-height: 639px)";
 
 const px = (style, name) => parseFloat(style.getPropertyValue(name));
 

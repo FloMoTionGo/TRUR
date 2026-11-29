@@ -47,7 +47,7 @@ DEVICES = [
     Device("ip17-bars", 402, 681, 3, True, False, "iPhone 17"),
     Device("px", 412, 839, 2.625, True, False, "Pixel 7"),
     Device("promax", 440, 763, 3, True, False, "iPhone 17 Pro Max"),
-    Device("land", 874, 402, 3, True, False, "iPhone 17 landscape"),   # core from P14
+    Device("land", 874, 402, 3, True, True, "iPhone 17 landscape"),    # core since P14
     Device("land-short", 756, 308, 2.625, True, False, "Pixel 10 landscape"),
     Device("desk-short", 1280, 600, 1, False, False, None),            # short desktop window, mouse
 ]

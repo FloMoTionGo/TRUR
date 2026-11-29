@@ -1,7 +1,7 @@
 // The bottom sheet on phones (docs/mobile.md §6.4): one <dialog>. openSheet moves existing content in, and
 // closing puts it back where it was, so there is no duplicate DOM and test ids stay unique.
 
-import { PHONE_QUERY } from "./grid.js";
+import { LANDSCAPE_QUERY, PHONE_QUERY } from "./grid.js";
 
 const sheet = document.getElementById("sheet");
 let content = null;  // the element on loan to the sheet
@@ -31,3 +31,4 @@ sheet.addEventListener("close", () => {
 sheet.addEventListener("click", (event) => { if (event.target === sheet) closeSheet(); }); // the backdrop
 sheet.querySelector(".sheet-close").addEventListener("click", closeSheet);
 matchMedia(PHONE_QUERY).addEventListener("change", (event) => { if (!event.matches) closeSheet(); });
+matchMedia(LANDSCAPE_QUERY).addEventListener("change", (event) => { if (event.matches) closeSheet(); }); // no sheet in landscape

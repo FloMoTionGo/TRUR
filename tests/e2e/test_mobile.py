@@ -1214,3 +1214,87 @@ def test_p12_2_nickname_screen(phone: Page, live_server, lex: Lexicon, phone_dev
     box = error.bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= w + 0.5 and box["y"] + box["height"] <= phone_device.height + 0.5
     assert l1(snapshot(phone)) == []
+
+
+
+# --- P14: landscape phones and short desktop windows (mobile.md §6.8) ---
+
+def right_of_the_grid(page: Page, *selectors: str) -> bool:
+    return page.evaluate("""(sels) => {
+      const area = document.querySelector('.screen:not([hidden]) .grid-area').getBoundingClientRect();
+      return sels.every((s) => { const el = document.querySelector(s); return el.checkVisibility() && el.getBoundingClientRect().left >= area.right - 1; });
+    }""", list(selectors))
+
+
+@pytest.mark.parametrize("device_id", ["land", "land-short"])
+@pytest.mark.parametrize("shape", ["6x6", "10x10"])
+def test_p14_1_landscape_puts_the_grid_left_and_the_rest_right(new_context, playwright, live_server, lex: Lexicon,
+                                                               device_id: str, shape: str) -> None:
+    page, errors = device_page(new_context, playwright, device_id)
+    word1, word2 = SHAPES[shape]
+    open_page(page, live_server, lex, word1=word1, word2=word2, found=[])
+    snap = snapshot(page, submit=SEL.format("submit"))
+    assert l1(snap) == [] and l2(snap) == [] and l4(snap) == []
+    assert right_of_the_grid(page, ".bar", ".found", "#screen-game .solution")
+    assert l6(snap, "submit") == []
+    assert pitch(snap) >= 24
+    expect(page.locator(SEL.format("found-open"))).to_be_hidden()  # no sheet in landscape: the list is inline
+    x, y = gap_point(page, 2, 2, -1)   # a click in a gap picks the nearer tile, as in portrait (P6.7)
+    page.mouse.click(x, y)
+    x, y = gap_point(page, 2, 2, 1)
+    page.mouse.click(x, y)
+    assert selected_tiles(page) == [(2, 2), (2, 3)]
+    assert errors == []
+
+
+def test_p14_2_rotation_keeps_the_selection_and_the_size(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "ip17-bars")
+    open_page(page, live_server, lex, word1="ABCDEFGHIJ", word2="KLMNOPQRST")
+    for rc in (GE, AR):
+        press(tile(page, *rc))
+    before = tile_size(page)
+    for width, height in ((874, 402), (402, 681)):
+        assert l8(page, width, height) == []
+        assert l4(snapshot(page)) == []
+        assert selected_tiles(page) == [GE, AR]
+    assert tile_size(page) == before
+    assert errors == []
+
+
+def test_p14_2_an_open_sheet_closes_when_the_phone_turns(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "ip17-bars")
+    open_page(page, live_server, lex, found=["GEAR"])
+    open_sheet(page)
+    page.set_viewport_size({"width": 874, "height": 402})
+    expect(page.locator("#sheet")).to_be_hidden()
+    expect(page.locator(".game-main > .found")).to_be_visible()  # the list went back to its place, beside the grid
+    assert errors == []
+
+
+def test_p14_3_a_short_desktop_window_gets_the_landscape_layout(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "desk-short")
+    open_page(page, live_server, lex)
+    snap = snapshot(page)
+    assert l1(snap) == [] and l2(snap) == [] and l4(snap) == []
+    assert right_of_the_grid(page, ".found", "#screen-game .solution")
+    expect(page.locator("#preview")).to_have_text("Click or type tiles to build a word")  # the hint follows the pointer, not the layout
+    # 40 px taller, the desktop layout is back: the fixed 640 px frame, centred
+    page.set_viewport_size({"width": 1280, "height": 640})
+    frame = page.locator("#app").bounding_box()
+    assert (frame["width"], frame["height"]) == (640, 640) and abs(frame["x"] - 320) <= 0.5
+    assert not right_of_the_grid(page, "#screen-game .solution")
+    assert errors == []
+
+
+def test_p14_the_other_screens_scroll_in_one_readable_column(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "land")
+    answers = [*lex.solve("GARDEN", "SUMMER"), *long_words(72)]
+    open_page(page, live_server, lex, ready=f'{SEL.format("missed")} li', found=["GEAR"], over=True, words=answers)
+    snap = snapshot(page, new=SEL.format("new-game"))
+    assert l1(snap) == [] and l2(snap) == [] and l6(snap, "new") == []
+    assert page.locator(".over-main").bounding_box()["width"] <= 720.5
+    press(page.locator(SEL.format("boards-open")))
+    page.locator(SEL.format("boards-period")).wait_for()
+    snap = snapshot(page)
+    assert l1(snap) == [] and l2(snap) == []
+    assert errors == []

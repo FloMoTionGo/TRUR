@@ -636,7 +636,7 @@ button:disabled { cursor: default; }
 .friends-foot { min-height: 44px; display: flex; align-items: center; }
 .friends-sure { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
 .friends-sure .button { height: 40px; }
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-height: 639px) {
   /* the board's hint on a line of its own under the month stepper (P12) */
   .boards-top { flex-wrap: wrap; }
   .boards-period { min-width: 0; flex: 1; }
@@ -867,8 +867,10 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 @media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
 
 /* === phones, portrait (docs/mobile.md §4–§6); every viewport of at least 640 × 640 is unchanged ===
-   Keep the query in step with PHONE_QUERY in js/grid.js. */
-@media (max-width: 639px) {
+   Keep the query in step with PHONE_QUERY in js/grid.js. It also takes every view under 640 px high: a
+   phone on its side and a short desktop window get the phone rules, and the landscape block at the end
+   of this file puts the grid and the rest side by side (P14, mobile.md §6.8). */
+@media (max-width: 639px), (max-height: 639px) {
   /* page shell (P3): a full-bleed shell that never scrolls; screens other than the game scroll inside it */
   body { display: block; min-height: 0; background: var(--ground); }
   .app {
@@ -1146,7 +1148,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 }
 #m-grid[data-dense="true"] .tile::after { display: none; } /* under 36 px the fade alone shows the value */
 #m-grid .tile[data-locked="true"] { cursor: not-allowed; }
-@media (min-width: 640px) {
+@media (min-width: 640px) and (min-height: 640px) {
   #m-grid .tile:not([data-state="selected"]):not([data-state="rejected"]) {
     background-color: color-mix(in srgb, var(--tile) calc(var(--pct, 100) * 1%), var(--panel));
   }
@@ -1258,7 +1260,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 .res-missed .over-head { border-bottom: 2px solid var(--line); }
 .res-missed .over-grid { flex: none; }
 
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-height: 639px) {
   /* the match screen follows the solo game screen (P6): measured grid, then a word strip and the action area */
   #m-grid .tile:not([data-state="selected"]):not([data-state="rejected"])::before {
     background-color: color-mix(in srgb, var(--tile) calc(var(--pct, 100) * 1%), var(--panel));
@@ -1319,4 +1321,50 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   .nick-row { flex-wrap: wrap; }
   .nick-row input { flex: 1 0 100%; }
   .nick-row .button { flex: 1; }
+}
+
+/* === landscape (P14, mobile.md §6.8): at least 640 px wide and under 640 px high ===
+   A phone on its side, or a short desktop window. The phone rules above apply; this block only rearranges.
+   Game and match: the grid takes the full height on the left; the header, the found list and the actions
+   stack in a column on the right. The found list is inline again, so there is no sheet. Every other screen
+   keeps its one scrolling column, held to a readable width.
+   Keep the query in step with LANDSCAPE_QUERY in js/grid.js. */
+@media (min-width: 640px) and (max-height: 639px) {
+  .app { padding-bottom: 0; }
+  .wordmark { display: none; } /* the right column is a narrow phone's width: the compact logo, as under 400 px */
+  .brand img { display: block; }
+  .screen:not(#screen-game):not(#screen-match) > * { width: 100%; max-width: 720px; margin-inline: auto; }
+
+  .app:has(#screen-game:not([hidden]), #screen-match:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 40%, 400px);
+    grid-template-rows: auto auto minmax(0, 1fr) auto; /* header, won banner, found list, actions */
+  }
+  .app:has(#screen-game:not([hidden]), #screen-match:not([hidden])) .bar { grid-column: 2; grid-row: 1; position: relative; z-index: 1; }
+  #screen-game:not([hidden]), #screen-match:not([hidden]) {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+  }
+  #screen-game .game-main, #screen-match .game-main { display: contents; }
+  #screen-game .grid-area, #screen-match .grid-area { grid-column: 1; grid-row: 1 / -1; padding: 6px 8px 6px max(8px, env(safe-area-inset-left)); }
+  .grid { --head: 20px; }
+  .won { grid-column: 2; grid-row: 2; margin: 0 12px; }
+  /* the found list is inline again; the header's Found button and the match's word strip are for the sheet layout */
+  .found-open, .m-words { display: none; }
+  .game-main > .found, .game-main > .m-side {
+    display: flex;
+    grid-column: 2;
+    grid-row: 3;
+    width: auto;
+    min-height: 0;
+    margin: 6px 12px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #screen-game .solution, #screen-match .solution { grid-column: 2; grid-row: 4; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .toast { left: auto; right: 12px; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
+  .popups { right: 12px; left: auto; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
 }

@@ -847,6 +847,7 @@ def test_gear_is_spelled_by_typing(game_page: Page) -> None:
 
 def test_typing_is_off_in_text_fields_dialogs_and_on_other_screens(page: Page, live_server, console_errors) -> None:
     page.goto(live_server.base_url + "/")
+    expect(page.locator("#nick")).to_be_focused()  # the nickname screen is up; before that the keys would go nowhere
     page.locator("#nick").press_sequentially("Gear")  # the nickname field takes its letters itself
     expect(page.locator("#nick")).to_have_value("Gear")
     page.keyboard.press("Enter")  # and Enter sends the form

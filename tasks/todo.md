@@ -815,7 +815,15 @@ Measured: no `Cache-Control`, an `ETag` on every file, a 304 on revalidation. So
 **Why it works elsewhere:** small private groups compare results far longer than strangers on a global board.
 **Description:** A board for a group joined by a short code, showing today's daily and the month. No accounts: the code is the membership, and a player can leave. The largest item here, and the only one that adds a new kind of data.
 **Acceptance criteria:**
-- [ ] To be written after T31, if it is marked build
+Marked build by the owner on 2026-11-29, with: one group per player, the month ranked by days won, scores only. Built the same day; my own choices are in docs/plan.md, "Friends board".
+- [x] A player starts a group and gets a 6-character code without look-alike characters; a second player joins with it, typed in any case, with or without the hyphen
+- [x] A player is in one group at most: starting or joining a second is a 409, and leaving frees them
+- [x] The board lists the caller's group only: rank, nickname, today's daily score (– before they finish) and days won this month, the caller's row marked
+- [x] A day is won by the group's top daily score, shared on a tie, never with 0, and today only once it is over; flagged and archive games and hidden players are left out as on the public boards
+- [x] A wrong and a malformed code get the same 404; tries are rate-limited per player and per IP; a full group (20) takes nobody
+- [x] The last member to leave deletes the group; deleting a player removes their membership (migration 6, ON DELETE CASCADE)
+- [x] The four routes are in the S11 inventory and in the sweep for leaked words; bodies are strict
+- [x] The "Friends" tab works from 320 px: start, join, the code with Copy, the table, Leave with a second step (tests/e2e/test_friends_board.py); all five tabs fit the row
 
 **Dependencies:** T31, B1 · **Files:** to be planned · **Scope:** L
 

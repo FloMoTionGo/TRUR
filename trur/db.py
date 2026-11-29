@@ -167,6 +167,21 @@ CREATE INDEX user_tokens_user ON user_tokens(user_id, created_at);
     """
 ALTER TABLE games ADD COLUMN archive INTEGER NOT NULL DEFAULT 0 CHECK (archive IN (0,1));
 """,
+    # 6: the friends board (todo L7). A group is its code; a player is in one group at most, which the
+    # primary key of group_members holds. Deleting a player takes their membership along (S13).
+    """
+CREATE TABLE friend_groups (
+  id         TEXT PRIMARY KEY,
+  code       TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE TABLE group_members (
+  user_id   TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  group_id  TEXT NOT NULL REFERENCES friend_groups(id) ON DELETE CASCADE,
+  joined_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX group_members_group ON group_members(group_id);
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

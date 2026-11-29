@@ -619,6 +619,28 @@ button:disabled { cursor: default; }
 .boards-table tr[data-me="true"] { background: var(--orange); color: var(--on-orange); font-weight: 700; }
 .boards-empty { margin: 0; color: var(--muted); }
 .boards-you { border: 2px solid var(--line); border-radius: 20px; }
+/* the friends board (L7): start or join without a group; the code, the table and Leave with one */
+.boards-friends { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.friends-none { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.friends-none .save-text { max-width: 52ch; font-size: 14px; }
+.friends-join input { text-transform: uppercase; letter-spacing: 2px; font-family: var(--font-tile); }
+.friends-join input::placeholder { opacity: .45; }
+.friends-group { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.friends-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.friends-head .button { height: 40px; }
+.friends-code { display: flex; flex-direction: column; }
+.friends-code .save-code { font-family: var(--font-tile); letter-spacing: 2px; }
+.friends-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; border-radius: 16px; overscroll-behavior: contain; }
+.friends-table th:nth-child(3), .friends-table td:nth-child(3) { text-align: right; font-family: var(--font-tile); }
+.friends-table th:nth-child(3), .friends-table th:last-child { width: 92px; }
+.friends-foot { min-height: 44px; display: flex; align-items: center; }
+.friends-sure { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+.friends-sure .button { height: 40px; }
+@media (max-width: 639px) {
+  /* five tabs share the row from 320 px: equal shares, two-line labels */
+  .boards-tabs { align-self: stretch; border-radius: 24px; }
+  .boards-tabs button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; font-size: 13px; line-height: 1.15; border-radius: 20px; }
+}
 
 /* --- word feedback popup --- */
 .toast {

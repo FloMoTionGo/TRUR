@@ -2,6 +2,7 @@
 // Then the leaderboards (screen 4). All text goes in with textContent (S8).
 
 import { api, ApiError } from "./api.js";
+import { renderFriends, setupFriends } from "./friends.js";
 import { forgetCode } from "./recovery.js";
 import { popScreen, pushScreen, showScreen } from "./screens.js";
 import { loadStats, renderStats } from "./stats.js";
@@ -155,6 +156,7 @@ const BOARDS = {
   free: { hint: "Best single game", daily: false, fetch: (month) => api.monthlyBoard("free", month) },
   daily: { hint: "Best daily game", daily: false, fetch: (month) => api.monthlyBoard("daily", month) },
   today: { hint: "One game per player", daily: true, fetch: (iso) => api.dailyBoard(iso) },
+  friends: { friends: true, fetch: () => api.friends() }, // the player's group (js/friends.js)
   you: { own: true, fetch: loadStats }, // null when it can't be loaded; renderStats says so
 };
 const tabs = [...document.querySelectorAll('#screen-boards [role="tab"]')];
@@ -164,6 +166,7 @@ const boardEmpty = byTestId("boards-empty");
 const boardPrev = byTestId("boards-prev");
 const boardNext = byTestId("boards-next");
 const ownPanel = document.getElementById("boards-you");
+const friendsPanel = document.getElementById("boards-friends");
 const boardParts = [document.querySelector(".boards-top"), document.querySelector(".boards-scroll")];
 
 // month is shared by both monthly tabs; null asks the server for the current month / today (UTC)
@@ -210,10 +213,13 @@ function renderBoard(spec, data, message) {
     tab.tabIndex = on ? 0 : -1;
   }
   const own = Boolean(spec.own);
+  const friends = Boolean(spec.friends);
   ownPanel.hidden = !own;
-  for (const part of boardParts) part.hidden = own;
+  friendsPanel.hidden = !friends;
+  for (const part of boardParts) part.hidden = own || friends;
   if (own) return renderStats(byTestId("stats-you"), data);
   forgetCode(); // a recovery code is shown once: it goes when the "You" tab is left
+  if (friends) return renderFriends(data, message);
   byTestId("boards-hint").textContent = spec.hint;
   if (data && spec.daily) {
     board.day = data.date;
@@ -269,3 +275,4 @@ document.querySelector("#screen-boards [role=tablist]").addEventListener("keydow
 boardPrev.addEventListener("click", () => step(-1));
 boardNext.addEventListener("click", () => step(1));
 byTestId("boards-back").addEventListener("click", popScreen);
+setupFriends(loadBoard);

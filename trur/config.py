@@ -35,6 +35,10 @@ class Settings:
     rl_recoveries_per_ip_hour: int = 5         # tries to bring a player back with a recovery code
     rl_recoveries_per_nickname_hour: int = 10  # the same, per nickname tried, across all IPs
     rl_recovery_codes_per_player_hour: int = 5
+    friends_max_members: int = 20              # players in one friends group (todo L7)
+    rl_groups_per_player_hour: int = 5         # new friends groups
+    rl_group_joins_per_player_hour: int = 10   # codes tried, right or wrong
+    rl_group_joins_per_ip_hour: int = 30       # the same per IP, across players
     event_retention_days: int = 90
     board_limit: int = 100
     rarity_min_players: int = 5  # a closed day shows how rare each word was only from this many players

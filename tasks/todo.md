@@ -579,10 +579,10 @@ Then update the docs:
 - PNG icons: 180 (`apple-touch-icon`), 192, 512 and maskable, made once from logo.svg
 - the `<link>`s in index.html
 
-**The owner decides on R6 first** (iOS home-screen apps have their own cookie jar).
+**The owner decides on R6 first** (iOS home-screen apps have their own cookie jar). Decided 2026-11-29: `display: browser`, the icon opens the browser and the cookie is shared.
 **Acceptance criteria:**
-- [ ] TS P17.1–P17.4 pass: the manifest is served as `application/manifest+json` with the S12 headers, the icon sizes are read from the PNG headers, and the S11 route inventory is unchanged
-- [ ] The static test for no inline script or style passes
+- [x] TS P17.1–P17.4 pass: the manifest is served as `application/manifest+json` with the S12 headers, the icon sizes are read from the PNG headers, and the S11 route inventory is unchanged (2026-11-29: `test_p17_the_manifest_and_its_icons_are_served`)
+- [x] The static test for no inline script or style passes
 **Dependencies:** checkpoint J, and the R6 decision · **Files:** web/manifest.webmanifest, web/img/*.png, web/index.html, tests/test_static.py · **Scope:** S
 
 ---

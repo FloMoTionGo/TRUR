@@ -5,6 +5,7 @@ import base64
 import json
 import logging
 import random
+import re
 import sqlite3
 import uuid
 from collections.abc import Callable, Iterator
@@ -642,3 +643,44 @@ def test_recovery_routes_take_only_json_from_our_origin(player: Player) -> None:
     for path, body in ((RECOVERY, {}), (RECOVER, {"nickname": "Alice", "code": "x"})):
         assert alice.post(path, json=body, headers={"Origin": "https://evil.example"}).status_code == 403, path
         assert alice.post(path, content="nickname=Alice", headers={"Content-Type": "text/plain"}).status_code == 415, path
+
+
+# --- caching for the static files (todo B5) ---
+
+@pytest.fixture
+def real_web(db_path: Path, clock: FakeClock) -> Iterator[TestClient]:
+    """The app serving the real web/ folder."""
+    app = create_app(make_settings(db_path.parent, web_dir=Path(__file__).resolve().parent.parent / "web"), clock)
+    with make_client(app) as c:
+        yield c
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html", "/js/main.js", "/js/game.js", "/css/app.css", "/img/favicon.svg"])
+def test_the_page_and_its_scripts_are_revalidated_on_every_load(real_web: TestClient, path: str) -> None:
+    r = real_web.get(path)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    again = real_web.get(path, headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""  # unchanged: no body is sent again
+    assert again.headers["cache-control"] == "no-cache"
+    assert again.headers["content-security-policy"] == CSP
+
+
+def test_the_font_is_kept_for_a_year(real_web: TestClient) -> None:
+    fonts = sorted((Path(__file__).resolve().parent.parent / "web" / "fonts").glob("*.woff2"))
+    assert fonts
+    for font in fonts:
+        r = real_web.get(f"/fonts/{font.name}")
+        assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+
+def test_errors_and_the_api_get_no_static_caching(real_web: TestClient) -> None:
+    assert "cache-control" not in real_web.get("/no-such-file.js").headers
+    assert "cache-control" not in real_web.get("/fonts/no-such-font.woff2").headers
+    assert real_web.get("/api/users/me").headers["cache-control"] == "no-store"
+    assert real_web.get("/api/rankings?mode=free").headers["cache-control"] == "no-store"
+
+
+def test_every_script_and_stylesheet_is_loaded_by_a_plain_url(real_web: TestClient) -> None:
+    """Revalidation is what keeps a deploy consistent, so no file may be pinned by a version in its URL."""
+    page = real_web.get("/").text
+    assert not re.search(r'(src|href)="[^"]+\?[^"]*"', page)

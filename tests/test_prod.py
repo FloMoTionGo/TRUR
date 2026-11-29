@@ -1,7 +1,9 @@
 """Go-live: production settings, fly.toml, the Docker image's contents and the route inventory
 (TS §3 step 7; S9, S11, S12). Docker itself runs in CI's `docker` job."""
 
+import json
 import re
+import struct
 import tomllib
 from pathlib import Path
 
@@ -128,6 +130,36 @@ def test_the_page_loads_its_files_from_the_asset_prefix_without_caching(tmp_path
             r = c.get(f"/{path}")
             assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
         assert c.get(f"/{ASSETS}/").status_code == 404  # the prefix serves files, not a second copy of the page
+
+
+# --- P17: home-screen install (mobile.md §6.9, TS P17.1–P17.4) ---
+
+def test_p17_the_manifest_and_its_icons_are_served(tmp_path: Path, clock: FakeClock) -> None:
+    page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert '<link rel="manifest" href="manifest.webmanifest">' in page
+    assert '<link rel="apple-touch-icon" href="img/apple-touch-icon.png">' in page
+    with make_client(create_app(prod_settings(tmp_path), clock)) as c:
+        r = c.get("/manifest.webmanifest")
+        assert r.status_code == 200 and r.headers["content-type"] == "application/manifest+json"
+        home = c.get("/")
+        for header in ("content-security-policy", "x-content-type-options", "referrer-policy", "strict-transport-security"):
+            assert r.headers[header] == home.headers[header], header  # S12: the same headers as the page
+        manifest = json.loads(r.text)
+        assert {"name", "display", "theme_color", "background_color", "icons"} <= manifest.keys()
+        assert "orientation" not in manifest  # WCAG 1.3.4: the game turns with the phone
+        # R6 (owner, 2026-11-29): the icon opens the browser, so an iPhone keeps the player's cookie
+        assert manifest["display"] == "browser"
+        sizes = {}
+        for src in [*(icon["src"] for icon in manifest["icons"]), "img/apple-touch-icon.png"]:
+            png = c.get(f"/{src}")
+            assert png.status_code == 200 and png.headers["content-type"] == "image/png", src
+            assert png.content[:8] == b"\x89PNG\r\n\x1a\n" and png.content[12:16] == b"IHDR", src
+            sizes[src] = struct.unpack(">II", png.content[16:24])
+            assert png.content[25] == 2, src  # colour type RGB: no alpha, so iOS draws no black corners
+    assert sizes == {"img/icon-192.png": (192, 192), "img/icon-512.png": (512, 512),
+                     "img/icon-maskable-512.png": (512, 512), "img/apple-touch-icon.png": (180, 180)}
+    assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512"}
+    assert [icon["purpose"] for icon in manifest["icons"]] == ["any", "any", "maskable"]
 
 
 # --- the image (S9) ---

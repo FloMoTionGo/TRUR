@@ -2,7 +2,7 @@
 
 How the game gets a portrait-first phone layout. The 640×640 desktop layout doesn't change.
 
-Status: **built, P1–P14 (2026-11-29).** Portrait phones from 320 px, landscape phones and short desktop windows, with the tests of [test-strategy.md §7](test-strategy.md#7-phones). Still open: the real-device checklist of P16 and the owner's look at a phone, and the optional home-screen install (P17), which waits for the R6 decision. What was built differs from the plan below in three places: (1) there was no separate P9 design round: P10–P12 were built on the Toy Blocks look, which the owner chose for the whole game; (2) rejected toasts keep their 3.2 s on phones, because the next tap dismisses them and the alert region repeats the text; (3) the phone rules apply to every view under 640 px high as well, and the landscape block only rearranges them (§4 below describes two blocks that never overlap). The rest of this page is the plan as it was reviewed on 2026-10-13: the tasks are **P1–P17** in [tasks/todo.md](../tasks/todo.md#phase-9-phones).
+Status: **built, P1–P14 (2026-11-29).** Portrait phones from 320 px, landscape phones and short desktop windows, with the tests of [test-strategy.md §7](test-strategy.md#7-phones). Still open: the real-device checklist of P16 and the owner's look at a phone, (the home-screen install, P17, is built too: the icon opens the browser, the owner's R6 decision). What was built differs from the plan below in three places: (1) there was no separate P9 design round: P10–P12 were built on the Toy Blocks look, which the owner chose for the whole game; (2) rejected toasts keep their 3.2 s on phones, because the next tap dismisses them and the alert region repeats the text; (3) the phone rules apply to every view under 640 px high as well, and the landscape block only rearranges them (§4 below describes two blocks that never overlap). The rest of this page is the plan as it was reviewed on 2026-10-13: the tasks are **P1–P17** in [tasks/todo.md](../tasks/todo.md#phase-9-phones).
 
 **Why this is needed.** Today `.app` is a fixed 640×640 box (app.css:68–77). `game.js` sizes tiles from hard-coded constants (`GRID_WIDTH` 410, `GRID_HEIGHT` 470, `WON_HEIGHT` 70). On a 360-px phone:
 
@@ -286,6 +286,7 @@ The answers and boards screens push a history entry, and `popstate` calls `onBac
 - **Serving:** `StaticFiles` already serves `.webmanifest` as `application/manifest+json`, and the CSP `manifest-src` falls back to `default-src 'self'`. No server change is needed.
 - **No service worker:** the game needs the API anyway.
 - **Before building, the owner decides on R6:** a home-screen app on iOS has its own cookie jar.
+- **Built 2026-11-29** with `display: browser` (the owner's R6 decision): the home-screen icon opens the browser, so the player keeps their cookie and nickname. The price is that it never opens full screen. The four PNGs (180, 192, 512 and a maskable 512) are the compact logo on white, drawn once with the pinned Chromium.
 
 ## 7. Accessibility rules (all screens, applied in P7)
 
@@ -335,7 +336,7 @@ Match-only notes are in [multiplayer.md §8](multiplayer.md#8-layout-claude-desi
 | R3 | Sizing races when the grid is measured while hidden | A synchronous `fitGrid` after `showScreen`. Writes are skipped at 0 × 0 |
 | R4 | A ResizeObserver loop | `.grid-area` never sized by its content, plus integer hysteresis. The tests listen for the loop error |
 | R5 | A won daily at 10×10 on 375 × 553 shrinks the tiles to 27 px | P9 considers putting the won state in the status strip |
-| R6 | An iOS home-screen app has its own cookie jar | The player becomes a new player, finds their nickname taken (409) and gets a second daily game. The owner decides before P17: document it, use `display: browser`, or skip P17 |
+| R6 | An iOS home-screen app has its own cookie jar | The player becomes a new player, finds their nickname taken (409) and gets a second daily game. The owner decides before P17: document it, use `display: browser`, or skip P17. **Decided 2026-11-29: `display: browser`** |
 | R7 | Emulation can't test the insets, iOS bars, the keyboard or a real finger | Real-device check (P16) as a gate, not optional |
 | R8 | Go-live (T30) during phase 1 ships a half-finished phone layout | Reach checkpoint H before T30, or accept it. Desktop stays correct either way |
 | R9 | Multiplayer on phones: percentages on 29-px tiles, EventSource paused when the screen locks | Noted in multiplayer.md §8 and §10 |

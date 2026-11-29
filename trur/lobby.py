@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal, NamedTuple
 
-from trur import match
+from trur import hints, match
 from trur.clock import Clock
 from trur.config import Settings
 from trur.errors import ApiError
@@ -102,6 +102,7 @@ class Room:
     """One match, from forming until it is saved (or its kept results expire)."""
     id: str
     players: dict[str, Waiting]  # user_id → player, in join order; fixed when the match forms
+    hints: int = 0  # what its opener chose and everyone who joined agreed to (todo H1)
     state: State = "forming"
     m: match.Match | None = None  # from pair_picked on
     warned: bool = False
@@ -158,6 +159,7 @@ class Lobby:
         self.hub = hub
         self.rng = rng  # candidate ids and ballot order
         self.queue: dict[str, Waiting] = {}  # in join order
+        self.queue_hints = 0  # the hints of the match the queue is forming; set by whoever joins an empty queue
         self.fill_ends_at: datetime | None = None  # set exactly while 2 or more wait
         self.rooms: dict[str, Room] = {}
         self.playing: dict[str, Room] = {}  # user_id → room, from forming until the end
@@ -165,13 +167,22 @@ class Lobby:
 
     # --- the queue (§4) ---
 
-    def join(self, user_id: str, nickname: str, sort_key: str, now: datetime) -> dict:
-        """Queue the player. Already queued: the same view. 409 in_match, 503 server_busy."""
+    def join(self, user_id: str, nickname: str, sort_key: str, now: datetime, hint_mask: int = 0) -> dict:
+        """Queue the player. Already queued: the same view. 409 in_match or hints_differ, 503 server_busy.
+
+        Whoever joins an empty queue opens the next match and sets its hints. Everyone after them has to
+        send the same hints, which is how they agree to them: the page shows the forming match's hints
+        first (`forming` in the idle view) and sends them back. Other hints are a 409, and the page asks again.
+        """
         if user_id in self.playing:
             raise ApiError(409, "in_match", "You're already in a match.")
         if user_id not in self.queue:
             if len(self.queue) >= self.s.match_max_queue:
                 raise ApiError(503, "server_busy", "Server busy, try again later.")
+            if not self.queue:
+                self.queue_hints = hint_mask
+            elif hint_mask != self.queue_hints:
+                raise ApiError(409, "hints_differ", "A match is forming with other hints. Have a look and join, or wait.")
             self.queue[user_id] = Waiting(nickname, sort_key, now)
             self._queue_changed(now)
         return self.view(user_id, now)
@@ -224,7 +235,7 @@ class Lobby:
         if sum(r.state != "ended" for r in self.rooms.values()) >= self.s.match_max_active:
             self.hub.publish(group, "server_busy", {})
             return
-        room = Room(str(uuid.uuid4()), group)
+        room = Room(str(uuid.uuid4()), group, self.queue_hints)
         self.rooms[room.id] = room
         for uid in group:
             self.playing[uid] = room
@@ -237,18 +248,28 @@ class Lobby:
         w = self.queue.get(user_id)
         if w is not None:
             timeout = w.joined_at + timedelta(seconds=self.s.match_queue_timeout_s)
-            queue = {"waiting": len(self.queue), "fill_ends_in_ms": self._fill_ms(now), "timeout_in_ms": ms_until(timeout, now)}
-            return {"state": "queued", "queue": queue, "match": None}
+            queue = {"waiting": len(self.queue), "fill_ends_in_ms": self._fill_ms(now), "timeout_in_ms": ms_until(timeout, now),
+                     "hints": hints.from_mask(self.queue_hints)}
+            return {"state": "queued", "queue": queue, "forming": None, "match": None}
         room = self.playing.get(user_id)
         if room is None:
-            return {"state": "idle", "queue": None, "match": None}
-        return {"state": room.state, "queue": None, "match": self._match_view(room, user_id, now)}
+            # what a player would join: shown before they do, so entering is agreeing to its hints
+            forming = {"waiting": len(self.queue), "hints": hints.from_mask(self.queue_hints)} if self.queue else None
+            return {"state": "idle", "queue": None, "forming": forming, "match": None}
+        return {"state": room.state, "queue": None, "forming": None, "match": self._match_view(room, user_id, now)}
+
+    def hint_grids(self, user_id: str, match_id: str) -> hints.Grids | None:
+        """The caller's own numbers: the words they have still to find on this board."""
+        room = self._room(user_id, match_id)
+        m = _started(room)
+        return hints.grids(m.hints, m.word1, m.word2, m.answers, m.players[user_id].found)
 
     def _match_view(self, room: Room, user_id: str, now: datetime) -> dict:
         view: dict = {
             "match_id": room.id, "players": [w.nickname for w in room.players.values()],
             "starts_in_ms": None, "ends_in_ms": None, "word1": None, "word2": None, "pct": None,
             "locked": [], "found": [], "showcase": None, "vote": None,
+            "hints": hints.from_mask(room.hints), "hint_grids": None,
         }
         if room.state == "forming":
             return view
@@ -261,6 +282,7 @@ class Lobby:
             ends_in_ms=ms_until(m.ends_at, now), word1=m.word1, word2=m.word2, pct=match.pct_grid(m),
             locked=sorted([r, c] for r, c in p.locked), found=list(p.found),
             showcase=p.showcase.word if p.showcase else None,
+            hint_grids=hints.grids(m.hints, m.word1, m.word2, m.answers, p.found),
         )
         if room.state == "voting":
             view["vote"] = {
@@ -346,7 +368,11 @@ class Lobby:
             return
         if room.state == "countdown" and now >= m.starts_at:
             room.state = "running"
-            self.hub.publish(room.players, "start", {"word1": m.word1, "word2": m.word2, "ends_in_ms": ms_until(m.ends_at, now)})
+            # nobody has found a word yet, so the hints' numbers are the same for every player
+            self.hub.publish(room.players, "start", {
+                "word1": m.word1, "word2": m.word2, "ends_in_ms": ms_until(m.ends_at, now),
+                "hint_grids": hints.grids(m.hints, m.word1, m.word2, m.answers, ()),
+            })
         if room.state == "running" and not room.warned and now >= m.ends_at - timedelta(seconds=match.WARNING_S):
             room.warned = True
             self.hub.publish(room.players, "warning", {"ends_in_ms": ms_until(m.ends_at, now)})
@@ -378,9 +404,10 @@ class Lobby:
         word1, word2, answers = pair
         players = [(uid, w.nickname, w.sort_key) for uid, w in room.players.items()]
         starts_at = now + timedelta(seconds=match.COUNTDOWN_S)
-        room.m = match.new_match(match_id, word1, word2, answers, players, starts_at, self.lex.max_tiles)
+        room.m = match.new_match(match_id, word1, word2, answers, players, starts_at, self.lex.max_tiles, room.hints)
         room.state = "countdown"
-        found = {"match_id": match_id, "players": [w.nickname for w in room.players.values()], "starts_in_ms": ms_until(starts_at, now)}
+        found = {"match_id": match_id, "players": [w.nickname for w in room.players.values()], "starts_in_ms": ms_until(starts_at, now),
+                 "hints": hints.from_mask(room.hints)}
         self.hub.publish(room.players, "match_found", found)
 
     def pick_failed(self, match_id: str, now: datetime) -> None:

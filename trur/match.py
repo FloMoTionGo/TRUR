@@ -107,6 +107,7 @@ class Match:
     players: dict[str, PlayerState]  # user_id → state; fixed when the match forms
     starts_at: datetime
     max_tiles: int | None = None
+    hints: int = 0  # the hints the match was opened with, as a bit mask (trur/hints.py)
     uses: dict[Tile, int] = field(default_factory=dict)  # missing = 0
     closed_at: datetime | None = None
     voting: bool = False
@@ -130,6 +131,7 @@ def new_match(
     players: Sequence[tuple[str, str, str]],
     starts_at: datetime,
     max_tiles: int | None = None,
+    hints: int = 0,
 ) -> Match:
     """players: (user_id, nickname, nickname_key) in join order."""
     return Match(
@@ -140,6 +142,7 @@ def new_match(
         players={uid: PlayerState(nick, key) for uid, nick, key in players},
         starts_at=starts_at,
         max_tiles=max_tiles,
+        hints=hints,
     )
 
 
@@ -297,6 +300,7 @@ class MatchRecord:
     players: tuple[PlayerRecord, ...]
     uses: tuple[tuple[Tile, int], ...]
     log: tuple[MatchEvent, ...]
+    hints: int = 0
 
 
 def finish(m: Match, now: datetime) -> MatchRecord:
@@ -320,6 +324,7 @@ def finish(m: Match, now: datetime) -> MatchRecord:
         ),
         uses=tuple(sorted(m.uses.items())),
         log=tuple(m.log),
+        hints=m.hints,
     )
 
 

@@ -768,6 +768,60 @@ button:disabled { cursor: default; }
 .sheet .found { width: auto; margin: 0; flex: 1 1 auto; min-height: 0; border-radius: 0; }
 html:has(dialog[open]) { overflow: hidden; }
 
+/* --- hints (H1): drawn on the grid from what js/hints.js sets per tile; all of it off without hints --- */
+:root { --unused: #E6E6E1; --unused-ink: #5F5F59; --unused-edge: #CFCFC8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --unused: #2A2D25; --unused-ink: #A3A69B; --unused-edge: #1D1F19; }
+}
+:root[data-theme="dark"] { --unused: #2A2D25; --unused-ink: #A3A69B; --unused-edge: #1D1F19; }
+/* gradient: the tile's own colour tokens are replaced, so desktop tiles and the phones' drawn tiles follow */
+.grid[data-hint-shade="true"] .tile { --tile: var(--hint-bg); --tile-edge: var(--hint-edge); }
+.grid[data-hint-shade="true"] .tile:not([data-state="selected"]):not([data-state="rejected"]) { color: var(--hint-ink); }
+/* grey wins over the gradient for pairs no word uses */
+.grid[data-hint-grey="true"] .tile[data-count="0"] { --tile: var(--unused); --tile-edge: var(--unused-edge); }
+.grid[data-hint-grey="true"] .tile[data-count="0"]:not([data-state="selected"]):not([data-state="rejected"]) { color: var(--unused-ink); font-weight: 500; }
+#m-grid[data-hint-shade="true"] .tile:not([data-state="selected"]):not([data-state="rejected"]),
+#m-grid[data-hint-grey="true"] .tile[data-count="0"]:not([data-state="selected"]):not([data-state="rejected"]) { background-color: var(--tile); }
+/* the number: top left, where neither the pick order (top right) nor a match's value (bottom right) sits */
+.tile .hint-n {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.grid[data-dense="true"] .tile .hint-n { top: 2px; left: 3px; font-size: 9px; }
+/* a word starts here: an orange border inside the face, and an orange edge under it */
+.grid[data-hint-starts="true"] .tile[data-start]:not([data-state="selected"]):not([data-state="rejected"]) {
+  box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
+}
+.legend-open { flex: none; padding: 0 14px; font-size: 14px; }
+/* a match's row holds four buttons with it: the well gives way and its hint is cut with an ellipsis */
+#screen-match .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 1 0; }
+#screen-match .solution:has(.legend-open:not([hidden])) .preview[data-empty="true"] { overflow: hidden; text-overflow: ellipsis; }
+#screen-match .solution .button { white-space: nowrap; }
+.hints-list, .legend-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hint-opt { min-height: 48px; padding: 8px 12px; display: flex; align-items: center; gap: 12px; background: var(--panel); border-radius: 16px; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.hint-opt input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--orange); }
+.hint-opt strong { display: block; font-size: 15px; color: var(--ink); }
+.hints[data-fixed="true"] .hint-opt:has(input:not(:checked)) { opacity: .5; }
+.hints-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.legend-list li { padding: 10px 12px; display: flex; align-items: center; gap: 12px; background: var(--panel); border-radius: 16px; }
+.legend-list p { margin: 0; flex: 1; font-size: 14px; line-height: 1.4; }
+.legend-swatch { flex: none; width: 34px; height: 34px; display: flex; align-items: flex-start; justify-content: flex-start; background: var(--tile); color: var(--tile-ink); border-radius: 10px; box-shadow: 0 3px 0 var(--tile-edge); }
+.legend-grey { background: var(--unused); box-shadow: 0 3px 0 var(--unused-edge); }
+.legend-num { padding: 4px 6px; font-size: 11px; font-weight: 700; line-height: 1; }
+.legend-start { box-shadow: inset 0 0 0 3px var(--orange), 0 3px 0 var(--orange-edge); }
+.legend-ramp { flex: none; width: 34px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; }
+.legend-ramp .legend-step { width: auto; height: 34px; border-radius: 3px; box-shadow: none; }
+.board-tag { padding: 1px 6px; font-size: 11px; font-weight: 700; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
+tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-color: currentColor; }
+
 /* --- how to play (U1): a centred <dialog>; its pictures are the logo's own tiles, so both themes work --- */
 .help-open { flex: none; width: 44px; height: 44px; font-size: 20px; font-weight: 700; }
 .help {
@@ -956,6 +1010,18 @@ html:has(dialog[open]) { overflow: hidden; }
     transform: translateY(calc(var(--depth) - 1px));
   }
   .tile:focus-visible { outline-offset: calc(var(--gap) / -2); }
+  /* hints on phones: the drawn tile is ::before, half a gap inside the button */
+  #m-grid[data-hint-shade="true"] .tile:not([data-state="selected"]):not([data-state="rejected"])::before,
+  #m-grid[data-hint-grey="true"] .tile[data-count="0"]:not([data-state="selected"]):not([data-state="rejected"])::before { background-color: var(--tile); }
+  .tile .hint-n { top: calc(var(--gap) / 2 + 4px); left: calc(var(--gap) / 2 + 6px); }
+  .grid[data-dense="true"] .tile .hint-n { top: calc(var(--gap) / 2 + 2px); left: calc(var(--gap) / 2 + 3px); }
+  .grid[data-hint-starts="true"] .tile[data-start]:not([data-state="selected"]):not([data-state="rejected"]) { box-shadow: none; }
+  .grid[data-hint-starts="true"] .tile[data-start]:not([data-state="selected"]):not([data-state="rejected"])::before {
+    box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
+  }
+  /* the Legend button shares the first row with the word well; the other buttons keep the second */
+  .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 0 50% !important; }
+  .solution .legend-open { min-height: 40px; }
   /* press feedback moves only the drawn tile: moving the button would let a press near its edge end on
      the neighbour, and the browser then fires no click at all */
   .tile:active:not(:disabled)::before { transform: translateY(var(--depth)); box-shadow: none; }

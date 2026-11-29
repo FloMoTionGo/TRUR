@@ -811,6 +811,19 @@ Measured: no `Cache-Control`, an `ETag` on every file, a 304 on revalidation. So
 
 **Dependencies:** none · **Files:** trur/app.py, web/index.html, docs/architecture.md, tests/test_static.py · **Scope:** S
 
+### H1: Hints chosen when a game starts
+**Description:** From the Beginner Mode mock (2026-11-29): four hints, freely mixed and fixed for the game. Colour gradient, grey unused pairs, numbers, start pairs with an orange border. For free play, a replayed day and multiplayer; the daily challenge takes none. Rules and the owner's decisions: docs/plan.md, "Hints". Server: `trur/hints.py`, migration 7 (`games.hints`, `rankings.hints`, `matches.hints`). Page: `web/js/hints.js`.
+**Acceptance criteria:**
+- [x] `POST /api/games` takes `hints` for free and archive games and refuses them for the daily (422); the state and every submit answer carry the numbers for the words still to find, and nothing else
+- [x] The numbers drop when a word is found, stay on a duplicate or a wrong word, and come back after a reload
+- [x] Multiplayer: the first player in the queue sets the hints; the idle view shows a forming match's hints; joining with other hints is a 409; each player gets their own numbers
+- [x] The board marks a best score played with hints; an equal score without hints takes the mark off
+- [x] The dialog offers the four switches before a new free game, a new replay and a new match, remembers the choice, and shows a forming match's hints read-only with Join / Not now
+- [x] The legend is a popup behind a "Legend" button that exists only in a game with hints; without hints the game screen is as before
+- [x] Works from 320 px in both themes; a picked tile is orange whatever its hint (tests/test_hints.py, tests/e2e/test_hints_ui.py)
+
+**Dependencies:** none · **Files:** trur/hints.py, trur/games.py, trur/lobby.py, trur/rankings.py, trur/api.py, trur/db.py, web/js/hints.js, web/js/game.js, web/js/match.js, web/js/boards.js, web/index.html, web/css/app.css · **Scope:** L
+
 ### L7: Friends board
 **Why it works elsewhere:** small private groups compare results far longer than strangers on a global board.
 **Description:** A board for a group joined by a short code, showing today's daily and the month. No accounts: the code is the membership, and a player can leave. The largest item here, and the only one that adds a new kind of data.

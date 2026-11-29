@@ -122,6 +122,7 @@ def test_end_then_new_game(game_page: Page) -> None:
     expect(game_page.locator(SEL.format("over-found"))).to_have_text("GEAR4")
     expect(game_page.locator(SEL.format("missed")).locator("li")).to_have_count(8)
     game_page.locator(SEL.format("new-game")).click()
+    game_page.locator(SEL.format("hints-go")).click()  # the hints dialog, left as it is: none (H1)
     expect(game_page.locator("#screen-game")).to_be_visible()
     expect(game_page.locator(SEL.format("score"))).to_have_text("0")
     expect(game_page.locator(SEL.format("counter"))).to_contain_text("Found 0 of")
@@ -301,7 +302,7 @@ def test_flow_8_nickname_shows_as_text_on_the_board(game_page: Page, live_server
             "INSERT INTO users (id, token_hash, nickname, nickname_key, created_at) VALUES (?, ?, ?, ?, ?)",
             ("xss-user", "0" * 64, XSS, XSS.lower(), "2026-10-11T00:00:00.000000Z"),
         )
-        conn.execute("INSERT INTO rankings VALUES ('xss-user', 'free', '2026-10', 99)")
+        conn.execute("INSERT INTO rankings VALUES ('xss-user', 'free', '2026-10', 99, 0)")
     conn.close()
     game_page.locator(SEL.format("boards-open")).click()
     cells = game_page.locator(f'{SEL.format("boards-rows")} tr').first.locator("td")
@@ -754,6 +755,7 @@ def test_a_past_day_is_replayed_from_past_answers(game_page: Page) -> None:
     open_daily(game_page)
     game_page.locator(SEL.format("past-answers")).click()
     game_page.locator(SEL.format("answers-play-go")).click()
+    game_page.locator(SEL.format("hints-go")).click()  # a new replay offers its hints first (H1)
     expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
     expect(game_page.locator(".grid .head:not(.head-col)")).to_have_text(list("MEANING"))
     expect(game_page.locator(SEL.format("answers-note"))).to_have_text("Sat 10 Oct, replayed. It counts for no board and no streak.")
@@ -786,6 +788,7 @@ def test_showing_the_answers_ends_a_replayed_day(game_page: Page) -> None:
     open_daily(game_page)
     game_page.locator(SEL.format("past-answers")).click()
     game_page.locator(SEL.format("answers-play-go")).click()
+    game_page.locator(SEL.format("hints-go")).click()  # a new replay offers its hints first (H1)
     expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
     game_page.locator(SEL.format("past-answers")).click()
     game_page.locator(SEL.format("answers-show")).click()

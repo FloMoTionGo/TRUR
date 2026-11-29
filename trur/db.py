@@ -182,6 +182,13 @@ CREATE TABLE group_members (
 ) STRICT;
 CREATE INDEX group_members_group ON group_members(group_id);
 """,
+    # 7: hints (todo H1). A game keeps the hints it was started with as a bit mask (trur/hints.py); the
+    # board cache keeps whether the best score was played with any, so its row can be marked.
+    """
+ALTER TABLE games ADD COLUMN hints INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rankings ADD COLUMN hints INTEGER NOT NULL DEFAULT 0 CHECK (hints IN (0,1));
+ALTER TABLE matches ADD COLUMN hints INTEGER NOT NULL DEFAULT 0;
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---
@@ -327,10 +334,10 @@ def save_match(conn: sqlite3.Connection, rec: match.MatchRecord) -> None:
     with tx(conn):
         alive = _existing_users(conn, [p.user_id for p in rec.players])  # the write lock is held from here
         conn.execute(
-            "INSERT INTO matches (id, word1, word2, total_words, started_at, ended_at, month, player_count, results) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO matches (id, word1, word2, total_words, started_at, ended_at, month, player_count, results, hints) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (rec.id, rec.word1, rec.word2, len(rec.answers), iso(rec.started_at), iso(rec.ended_at), month,
-             len(rec.players), json.dumps(snapshot, separators=(",", ":"))),
+             len(rec.players), json.dumps(snapshot, separators=(",", ":")), rec.hints),
         )
         for p in res["players"]:
             if p["user_id"] not in alive:

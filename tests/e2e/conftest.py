@@ -13,7 +13,7 @@ import pytest
 from playwright.sync_api import ConsoleMessage, Page, Route
 
 from tests.e2e.devices import Device, selected
-from trur import games, stats
+from trur import games, hints, stats
 from trur.solver import Lexicon, points, word_from_tiles
 
 
@@ -56,6 +56,10 @@ class FakeApi:
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
     day_game: str | None = "daily"   # the player's game on a past day: "daily", "archive", "open" or None (not played)
     match_view: dict | None = None   # the MatchView of a queue or match the player is in (docs/multiplayer.md §6.4)
+    hints: list[str] = field(default_factory=list)  # the hints the game was started with (todo H1)
+    hinted: frozenset[str] = frozenset()  # board nicknames whose score was played with hints
+    forming: dict | None = None      # a match others are forming: {"waiting", "hints"}, shown before joining
+    queued_with: list[str] | None = None  # the hints the page last joined the queue with
     group: dict | None = None        # the player's friends group, as /api/friends sends it (todo L7)
     group_code: str = "ABC234"       # the code that joins; any other is a 404
     match_results: dict | None = None  # the results of the match a "#match/<id>" link names
@@ -79,6 +83,7 @@ class FakeApi:
         return {
             "game_id": "00000000-0000-4000-8000-000000000001", "mode": self.mode, "daily_date": self.daily_date,
             "word1": self.word1, "word2": self.word2, "tries_left": self.tries,
+            "hints": list(self.hints), "hint_grids": self.hint_grids(),
             "total_words": len(self.answers), "found": [{"word": w, "points": points(w)} for w in self.found],
             "found_count": len(self.found), "score": score, "won": self.won, "game_over": self.over,
             "missed_words": missed, "ranks": games.rank_thresholds(games.total_points(self.answers)) if self.ranked else None,
@@ -101,7 +106,7 @@ class FakeApi:
         }
 
     def entries(self) -> list[dict]:
-        return [{"rank": i + 1, "nickname": n, "score": s} for i, (n, s) in enumerate(self.board)]
+        return [{"rank": i + 1, "nickname": n, "score": s, "hints": n in self.hinted} for i, (n, s) in enumerate(self.board)]
 
     def submit(self, tiles: list[list[int]]) -> dict:
         word = word_from_tiles(self.word1, self.word2, [tuple(t) for t in tiles])
@@ -117,7 +122,11 @@ class FakeApi:
         self.over = self.tries == 0 or len(self.found) == len(self.answers)
         s = self.state()
         return {"status": status, "word": word, "points": points(word) if status == "accepted" else 0,
-                **{k: s[k] for k in ("score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words")}}
+                **{k: s[k] for k in ("score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words", "hint_grids")}}
+
+    def hint_grids(self) -> dict | None:
+        """What the server sends for the game's hints: numbers for the words still to find."""
+        return hints.grids(hints.to_mask(self.hints), self.word1, self.word2, self.answers, self.found)
 
     def handle(self, route: Route) -> None:
         request = route.request
@@ -155,7 +164,16 @@ class FakeApi:
         if request.method == "GET" and path == "/api/games/current":
             return route.fulfill(json={"game": None})
         if request.method == "GET" and path == "/api/match/current":  # boot asks, to resume a match after a reload
-            return route.fulfill(json=self.match_view or {"state": "idle", "queue": None, "match": None})
+            return route.fulfill(json=self.match_view or {"state": "idle", "queue": None, "forming": self.forming, "match": None})
+        if request.method == "POST" and path == "/api/match/queue":
+            self.queued_with = json.loads(request.post_data)["hints"]
+            queue = {"waiting": 1 + (self.forming or {}).get("waiting", 0), "fill_ends_in_ms": None, "timeout_in_ms": 120_000,
+                     "hints": self.queued_with}
+            self.match_view = {"state": "queued", "queue": queue, "forming": None, "match": None}
+            return route.fulfill(json=self.match_view)
+        if request.method == "POST" and path == "/api/match/queue/leave":
+            self.match_view = None
+            return route.fulfill(status=204)
         if request.method == "GET" and path == "/api/match/stream":
             if self.match_view is None:
                 return route.fulfill(status=204)
@@ -166,6 +184,8 @@ class FakeApi:
             return route.fulfill(json=self.match_results)
         if request.method == "POST" and path == "/api/games":
             body = json.loads(request.post_data)
+            if body.get("hints"):  # a start without hints keeps what the test set up beforehand
+                self.hints = [n for n in hints.NAMES if n in body["hints"]]
             if body["mode"] == "archive":  # a past day replayed: a fresh game on that date
                 self.mode, self.daily_date, self.found, self.tries, self.over, self.won = "archive", body["date"], [], 3, False, False
                 self.day_game = "open"

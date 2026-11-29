@@ -80,6 +80,7 @@ function render(iso, result) {
     legend.hidden = true;
     empty.hidden = true;
     const open = s.game === "open";
+    playBox.dataset.open = String(open); // going on with an open replay asks for no hints again
     byTestId("answers-play-text").textContent = open
       ? "You’re replaying this day. Go on, or see its answers."
       : "You didn’t play this day. Play it now, or see its answers.";
@@ -142,7 +143,7 @@ byTestId("answers-show").addEventListener("click", async () => {
   render(day, result);
   if (result.kind === "ok" && shown) shown(day, result.data); // the server has ended an archive game on that day
 });
-byTestId("answers-play-go").addEventListener("click", () => { if (playDay) playDay(day); });
+byTestId("answers-play-go").addEventListener("click", () => { if (playDay) playDay(day, playBox.dataset.open === "true"); });
 prev.addEventListener("click", () => go(-1));
 next.addEventListener("click", () => { if (day < lastDay) go(1); });
 byTestId("answers-back").addEventListener("click", popScreen);
@@ -243,6 +244,13 @@ function renderBoard(spec, data, message) {
       const td = document.createElement("td");
       td.textContent = text;
       tr.append(td);
+    }
+    if (entry.hints) { // the score was played with hints on (H1)
+      const tag = document.createElement("span");
+      tag.className = "board-tag";
+      tag.textContent = "hints";
+      tag.title = "Played with hints";
+      tr.children[1].append(" ", tag);
     }
     return tr;
   }));

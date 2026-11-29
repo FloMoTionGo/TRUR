@@ -38,12 +38,12 @@ export const api = {
   recover: (nickname, code) => request("POST", "/api/users/recover", { nickname, code }),
   register: (nickname) => request("POST", "/api/users", { nickname }),
   currentGame: (mode) => request("GET", `/api/games/current?mode=${encodeURIComponent(mode)}`),
-  newGame: (mode) => request("POST", "/api/games", { mode }),
+  newGame: (mode, hints = []) => request("POST", "/api/games", { mode, hints }), // hints: js/hints.js, never with "daily"
   submit: (gameId, tiles) => request("POST", `/api/games/${encodeURIComponent(gameId)}/submit`, { tiles }),
   end: (gameId) => request("POST", `/api/games/${encodeURIComponent(gameId)}/end`, {}),
   events: (events) => request("POST", "/api/events", { events }),
   // multiplayer (docs/multiplayer.md §6.4); the live updates come over js/stream.js
-  matchQueue: () => request("POST", "/api/match/queue", {}),
+  matchQueue: (hints = []) => request("POST", "/api/match/queue", { hints }), // the opener's choice, or the forming match's
   matchLeave: () => request("POST", "/api/match/queue/leave", {}),
   matchCurrent: () => request("GET", "/api/match/current"),
   matchSubmit: (id, tiles) => request("POST", `/api/match/${encodeURIComponent(id)}/submit`, { tiles }),
@@ -53,7 +53,7 @@ export const api = {
   answers: (day) => request("GET", `/api/daily/${encodeURIComponent(day)}/answers`),
   // a past day without its answers, and whether the player has a game on it; then that day replayed (L6)
   daySummary: (day) => request("GET", `/api/daily/${encodeURIComponent(day)}`),
-  archiveGame: (day) => request("POST", "/api/games", { mode: "archive", date: day }),
+  archiveGame: (day, hints = []) => request("POST", "/api/games", { mode: "archive", date: day, hints }),
   // the friends board (L7): the caller's group or {group: null}
   friends: () => request("GET", "/api/friends"),
   newGroup: () => request("POST", "/api/friends", {}),

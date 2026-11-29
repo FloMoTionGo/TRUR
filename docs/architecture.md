@@ -324,6 +324,13 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 
 ```jsonc
 // GameState: returned by POST /api/games, GET /api/games/current, POST …/end
+// Hints (todo H1, trur/hints.py): POST /api/games also takes "hints": a list of "shade" | "grey" | "counts" | "starts",
+// each once at most, never with mode "daily" (422). GameState then has "hints" (the names) and "hint_grids":
+// {"max", "counts": [row][col]} for shade, grey and counts, {"starts": [row][col]} for starts, counted over the words
+// still to find; SubmitResult repeats "hint_grids". Without hints both are [] and null. BoardRow has "hints": bool.
+// POST /api/match/queue takes the same "hints": on an empty queue they become the next match's, otherwise they must
+// equal the forming match's (409 hints_differ). The idle MatchView names them in "forming": {"waiting", "hints"};
+// "queue", "match", the match_found and start events and the submit reply carry "hints" / "hint_grids" likewise.
 {"game_id":"uuid4","mode":"free|daily","daily_date":"YYYY-MM-DD|null",
  "word1":"GARDEN","word2":"SUMMER",              // word1 = columns, word2 = rows
  "tries_left":0-3,"total_words":23,

@@ -544,6 +544,7 @@ def test_no_route_leaks_todays_unfound_words(player: Player, client: TestClient,
         ("GET", "/api/games/current"): [alice.get(f"{GAMES}/current?mode=daily"), alice.get(f"{GAMES}/current?mode=free")],
         ("POST", "/api/games/{game_id}/submit"): [submit(alice, game, DEMOCRATIC), submit(alice, game, WRONG[0])],
         ("POST", "/api/events"): [alice.post("/api/events", json=event)],
+        ("GET", "/api/daily/{day}"): [alice.get("/api/daily/2026-10-11"), alice.get("/api/daily/2026-10-10")],
         ("GET", "/api/daily/{day}/answers"): [alice.get(answers_url("2026-10-11")), alice.get(answers_url("2026-10-10"))],
         ("GET", "/api/rankings"): [client.get("/api/rankings?mode=daily"), client.get("/api/rankings?mode=free")],
         ("GET", "/api/rankings/daily"): [client.get("/api/rankings/daily")],
@@ -684,3 +685,145 @@ def test_no_rarest_word_from_an_open_day_or_a_day_with_too_few_players(player: P
     assert alice.get("/api/users/me/stats").json()["rarest"] is None  # today's daily is still open
     clock.set(NEXT_DAY)
     assert alice.get("/api/users/me/stats").json()["rarest"] is None  # one player: under the threshold
+
+
+# --- the daily archive (todo L6): a past day replayed, counting nowhere ---
+
+SAGE = [[2, 0], [1, 5]]  # SA GE on STRONG × MEANING, the 2026-10-10 pair
+
+
+def archive(c: TestClient, day: str = "2026-10-10") -> httpx.Response:
+    return c.post(GAMES, json={"mode": "archive", "date": day})
+
+
+def everything_that_counts(c: TestClient, db_path: Path) -> tuple:
+    """The boards, the player's record and the day's shares, plus the rankings table itself."""
+    conn = sqlite3.connect(db_path)
+    try:
+        ranked = conn.execute("SELECT user_id, game_mode, period, best_score FROM rankings ORDER BY 1, 2, 3").fetchall()
+    finally:
+        conn.close()
+    record = c.get("/api/users/me/stats").json()
+    boards = [c.get(url).json()["entries"] for url in (
+        "/api/rankings?mode=free", "/api/rankings?mode=daily", "/api/rankings/daily", "/api/rankings/daily?date=2026-10-10")]
+    return ranked, {k: v for k, v in record.items() if k != "server_time"}, boards
+
+
+def test_an_archive_game_replays_a_past_days_pair(player: Player, lex: Lexicon, db_path: Path) -> None:
+    alice = player("Alice")
+    r = archive(alice)
+    assert r.status_code == 201
+    game = r.json()
+    assert (game["mode"], game["daily_date"], game["word1"], game["word2"]) == ("archive", "2026-10-10", "STRONG", "MEANING")
+    assert game["total_words"] == len(lex.solve("STRONG", "MEANING")) and game["ranks"]
+    again = archive(alice)  # the open game comes back as it is
+    assert again.status_code == 200 and again.json()["game_id"] == game["game_id"]
+    done = submit(alice, game, SAGE).json()
+    assert (done["status"], done["score"], done["won"]) == ("accepted", 4, False)
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT mode, archive, daily_date FROM games").fetchall() == [("daily", 1, "2026-10-10")]
+    conn.close()
+
+
+def test_an_archive_game_changes_no_board_no_record_and_no_share(player: Player, clock: FakeClock, db_path: Path) -> None:
+    alice = player("Alice")
+    free = alice.post(GAMES, json={"mode": "free"}).json()
+    alice.post(f"{GAMES}/{free['game_id']}/end", json={})
+    daily_game = start_daily(alice)
+    submit(alice, daily_game, DEER)
+    before = everything_that_counts(alice, db_path)
+
+    game = archive(alice).json()
+    assert submit(alice, game, SAGE).json()["status"] == "accepted"
+    assert everything_that_counts(alice, db_path) == before  # while it runs
+    ended = alice.post(f"{GAMES}/{game['game_id']}/end", json={}).json()
+    assert ended["game_over"] and ended["score"] == 4 and ended["missed_words"] == ["GENERATION"]  # a past day's answers are public
+    assert everything_that_counts(alice, db_path) == before  # and once it is over
+
+    conn = db.connect(db_path)
+    try:
+        assert daily.RarityCache().get(conn, date(2026, 10, 10)) == daily.Rarity(0, {})  # not one of that day's players
+    finally:
+        conn.close()
+    clock.set(NEXT_DAY)
+    record = alice.get("/api/users/me/stats").json()
+    assert (record["played"], record["current_streak"], record["longest_word"]) == (1, 1, "DEER")
+    assert [d["played"] for d in record["days"][-3:]] == [False, True, False]  # 10-10 replayed, 10-11 played, 10-12 open
+
+
+def test_a_win_word_in_the_archive_wins_nothing(player: Player, clock: FakeClock) -> None:
+    alice = player("Alice")
+    clock.set(NEXT_DAY)
+    game = archive(alice, "2026-10-11").json()
+    r = submit(alice, game, DEMOCRATIC).json()
+    assert (r["status"], r["points"], r["won"]) == ("accepted", 25, False)
+    assert alice.get("/api/users/me/stats").json()["won"] == 0
+
+
+def test_only_a_past_day_without_a_game_can_be_replayed(player: Player, client: TestClient, clock: FakeClock) -> None:
+    alice = player("Alice")
+    for day, status, code in (("2026-10-11", 403, "day_not_over"), ("2026-10-12", 403, "day_not_over"),
+                              ("2026-09-01", 404, "not_found"), ("2026-13-01", 422, "invalid_request")):
+        r = archive(alice, day)
+        assert (r.status_code, r.json()["error"]["code"]) == (status, code), day
+    assert client.post(GAMES, json={"mode": "archive", "date": "2026-10-10"}).status_code == 401
+    for body in ({"mode": "archive"}, {"mode": "free", "date": "2026-10-10"}, {"mode": "daily", "date": "2026-10-10"}):
+        assert alice.post(GAMES, json=body).status_code == 422, body
+
+    start_daily(alice)
+    clock.set(NEXT_DAY)
+    r = archive(alice, "2026-10-11")  # played live: it can't be replayed
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "already_played")
+
+
+def test_an_archive_game_that_is_over_stays_over(player: Player) -> None:
+    alice = player("Alice")
+    game = archive(alice).json()
+    alice.post(f"{GAMES}/{game['game_id']}/end", json={})
+    r = archive(alice)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "already_played")
+
+
+def test_opening_the_answers_ends_an_archive_game_on_that_day(player: Player, db_path: Path) -> None:
+    alice, bob = player("Alice"), player("Bob")
+    game, other = archive(alice).json(), archive(bob).json()
+    submit(alice, game, SAGE)
+    assert alice.get("/api/daily/2026-10-10").json()["game"] == "open"  # the summary shows no answer and ends nothing
+    assert submit(alice, game, WRONG[0]).status_code == 200
+
+    body = alice.get(answers_url("2026-10-10")).json()
+    assert body["found"] == ["SAGE"]
+    r = submit(alice, game, SAGE)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "game_over")
+    assert alice.get("/api/daily/2026-10-10").json()["game"] == "archive"
+    assert submit(bob, other, SAGE).json()["status"] == "accepted"  # only the reader's own game ends
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM games WHERE ended_at IS NOT NULL").fetchone()[0] == 1
+    conn.close()
+
+
+def test_one_archive_game_at_a_time_and_it_closes_at_midnight(player: Player, clock: FakeClock) -> None:
+    alice = player("Alice")
+    clock.set(NEXT_DAY)
+    first = archive(alice, "2026-10-10").json()
+    second = archive(alice, "2026-10-11")
+    assert second.status_code == 201
+    r = submit(alice, first, SAGE)  # starting the second ended the first
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "game_over")
+    assert alice.get("/api/games/current?mode=daily").json() == {"game": None}  # an archive game is no daily to resume
+
+    clock.set(datetime(2026, 10, 13, tzinfo=timezone.utc))  # it belongs to the day it was started on
+    r = submit(alice, second.json(), DEER)
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "day_closed")
+    assert alice.get("/api/daily/2026-10-11").json()["game"] == "archive"
+
+
+def test_the_day_summary_holds_no_answer(player: Player, client: TestClient, lex: Lexicon, clock: FakeClock) -> None:
+    alice = player("Alice")
+    r = client.get("/api/daily/2026-10-10")
+    assert r.json() == {"date": "2026-10-10", "word1": "STRONG", "word2": "MEANING", "total_words": 2, "game": None}
+    assert not any(word in r.text for word in lex.solve("STRONG", "MEANING"))
+    assert client.get("/api/daily/2026-10-11").status_code == 403 and client.get("/api/daily/2026-09-01").status_code == 404
+    start_daily(alice)
+    clock.set(NEXT_DAY)
+    assert alice.get("/api/daily/2026-10-11").json()["game"] == "daily"

@@ -290,10 +290,11 @@ def test_board_queries_run_on_a_read_only_connection(player: Player, db_path: Pa
 
 
 def test_periods() -> None:
-    free = {"mode": "free", "daily_date": None, "started_at": "2026-10-31T23:59:50.000000Z"}
-    daily = {"mode": "daily", "daily_date": "2026-11-01", "started_at": "2026-11-01T08:00:00.000000Z"}
+    free = {"mode": "free", "daily_date": None, "started_at": "2026-10-31T23:59:50.000000Z", "archive": 0}
+    daily = {"mode": "daily", "daily_date": "2026-11-01", "started_at": "2026-11-01T08:00:00.000000Z", "archive": 0}
     assert rankings.periods(free) == ["2026-10"]
     assert rankings.periods(daily) == ["2026-11", "2026-11-01"]
+    assert rankings.periods({**daily, "archive": 1}) == []  # a replayed day counts on no board (L6)
 
 
 # --- plausibility check (docs/architecture.md §8 item 9) ---

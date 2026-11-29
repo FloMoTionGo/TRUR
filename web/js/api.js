@@ -51,6 +51,9 @@ export const api = {
   matchVote: (id, ranking) => request("POST", `/api/match/${encodeURIComponent(id)}/vote`, { ranking }),
   matchResults: (id) => request("GET", `/api/match/${encodeURIComponent(id)}/results`),
   answers: (day) => request("GET", `/api/daily/${encodeURIComponent(day)}/answers`),
+  // a past day without its answers, and whether the player has a game on it; then that day replayed (L6)
+  daySummary: (day) => request("GET", `/api/daily/${encodeURIComponent(day)}`),
+  archiveGame: (day) => request("POST", "/api/games", { mode: "archive", date: day }),
   // month / day null → the server's current month / today (UTC)
   monthlyBoard: (mode, month) =>
     request("GET", `/api/rankings?mode=${encodeURIComponent(mode)}${month ? `&month=${encodeURIComponent(month)}` : ""}`),

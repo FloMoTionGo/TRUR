@@ -54,6 +54,7 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    day_game: str | None = "daily"   # the player's game on a past day: "daily", "archive", "open" or None (not played)
     match_view: dict | None = None   # the MatchView of a queue or match the player is in (docs/multiplayer.md §6.4)
     match_results: dict | None = None  # the results of the match a "#match/<id>" link names
     players: int | None = None       # a closed day's player count: the answers then carry a share per word
@@ -72,7 +73,7 @@ class FakeApi:
 
     def state(self) -> dict:
         score = sum(points(w) for w in self.found)
-        missed = by_points(w for w in self.answers if w not in self.found) if self.over and self.mode == "free" else None
+        missed = by_points(w for w in self.answers if w not in self.found) if self.over and self.mode != "daily" else None
         return {
             "game_id": "00000000-0000-4000-8000-000000000001", "mode": self.mode, "daily_date": self.daily_date,
             "word1": self.word1, "word2": self.word2, "tries_left": self.tries,
@@ -150,13 +151,22 @@ class FakeApi:
         if request.method == "GET" and re.fullmatch(r"/api/match/[0-9a-f-]{36}/results", path) and self.match_results:
             return route.fulfill(json=self.match_results)
         if request.method == "POST" and path == "/api/games":
+            body = json.loads(request.post_data)
+            if body["mode"] == "archive":  # a past day replayed: a fresh game on that date
+                self.mode, self.daily_date, self.found, self.tries, self.over, self.won = "archive", body["date"], [], 3, False, False
+                self.day_game = "open"
             return route.fulfill(status=201, json=self.state())
         if request.method == "POST" and path.endswith("/submit"):
             return route.fulfill(json=self.submit(json.loads(request.post_data)["tiles"]))
         if request.method == "POST" and path.endswith("/end"):
             self.over = True
             return route.fulfill(json=self.state())
+        if request.method == "GET" and (m := re.fullmatch(r"/api/daily/([\d-]+)", path)):
+            return route.fulfill(json={"date": m[1], "word1": self.word1, "word2": self.word2,
+                                       "total_words": len(self.answers), "game": self.day_game})
         if request.method == "GET" and (m := re.fullmatch(r"/api/daily/([\d-]+)/answers", path)):
+            if self.day_game == "open":  # seeing the answers ends an archive game
+                self.day_game, self.over = "archive", True
             words = [{"word": w, "points": points(w)} for w in by_points(self.answers)]
             rated = {}
             if self.players is not None:  # made-up shares: common short words, rare long ones
@@ -165,7 +175,7 @@ class FakeApi:
                     w["share"] = 100 if w["word"] in self.found else max(1, (i * 37 + 3 * len(w["word"])) % 97)
             return route.fulfill(json={
                 "date": m[1], "word1": self.word1, "word2": self.word2, "total_words": len(words), "words": words,
-                "found": list(self.found) if self.mode == "daily" else None, **rated,
+                "found": list(self.found) if self.mode != "free" else None, **rated,
             })
         if request.method == "GET" and path == "/api/rankings":
             return route.fulfill(json={"mode": "free", "month": "2026-10", "entries": self.entries()})
@@ -191,7 +201,7 @@ def watch_errors(page: Page) -> list[str]:
         # By design: a first visit has no player yet (401 on /me); past answers answer 403 before
         # midnight UTC and 404 for a day without a challenge, and the screen shows that as text.
         expected_401 = "status of 401" in msg.text and url.endswith("/api/users/me")
-        expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+/answers$", url)
+        expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+(/answers)?$", url)
         if msg.type == "error" and not expected_401 and not expected_answers:
             errors.append(msg.text)
 

@@ -6,7 +6,7 @@ import { addDays, dayLabel, showAnswers, showBoards } from "./boards.js";
 import { burst, buzz, popTiles, setCount } from "./effects.js";
 import { logEvent } from "./events.js";
 import { buildGrid, fitGrid, observeGrid, PHONE_QUERY } from "./grid.js";
-import { showScreen } from "./screens.js";
+import { popScreen, showScreen } from "./screens.js";
 import { share, shareText } from "./share.js";
 import { openSheet } from "./sheet.js";
 import { daysText, loadStats, renderStats, serverNow } from "./stats.js";
@@ -88,6 +88,17 @@ export function notify(title, body) {
 }
 
 const isWon = () => game.mode === "daily" && game.won;
+
+// A past day replayed from Past answers (L6). The answers screen sits over the game screen: taking the new
+// game and going back shows it.
+async function startArchive(day) {
+  try {
+    game = await api.archiveGame(day);
+    popScreen();
+  } catch (err) {
+    showToast("rejected", "Couldn’t start that day", err instanceof ApiError ? err.message : "Something went wrong.");
+  }
+}
 
 // "after midnight UTC (8:00 PM your time)": the reader's own clock for the moment the day ends.
 function answersNote() {
@@ -184,8 +195,11 @@ function render() {
     setText(document.getElementById("won-body"),
       word ? `You found ${word} (${word.length} letters). Keep going for points.` : "Keep going for points.");
   }
-  document.getElementById("found-foot").hidden = game.mode !== "daily";
+  document.getElementById("found-foot").hidden = game.mode === "free";
   if (game.mode === "daily") byTestId("answers-note").textContent = answersNote();
+  if (game.mode === "archive") {
+    byTestId("answers-note").textContent = `${dayLabel(game.daily_date)}, replayed. It counts for no board and no streak.`;
+  }
 }
 
 // --- feedback popup ---
@@ -336,7 +350,16 @@ byTestId("share").addEventListener("click", async () => {
   else if (outcome === "failed") showToast("rejected", "Couldn’t share", "This browser didn’t allow copying.");
 });
 
-const openAnswers = () => showAnswers(game.daily_date, () => show(game)); // back to the screen it came from
+// Seeing a day's answers ends an archive game on it; the server has done so already. Going back then
+// shows the game over, with what was missed taken from the answers just shown.
+function answersShown(day, answers) {
+  if (!game || game.mode !== "archive" || game.daily_date !== day || game.game_over) return;
+  const mine = new Set(game.found.map((f) => f.word));
+  game.game_over = true;
+  game.missed_words = answers.words.map((w) => w.word).filter((word) => !mine.has(word));
+}
+
+const openAnswers = () => showAnswers(game.daily_date, () => show(game), startArchive, answersShown); // back to the screen it came from
 byTestId("past-answers").addEventListener("click", openAnswers);
 byTestId("past-answers-over").addEventListener("click", openAnswers);
 byTestId("boards-open").addEventListener("click", () => showBoards(() => show(game)));
@@ -394,7 +417,7 @@ function showGameOver() {
   document.getElementById("toast").hidden = true;
   const reason = game.tries_left === 0 ? "Three wrong words"
     : game.found_count === game.total_words ? "Every word found" : "You ended the game";
-  const prefix = isWon() ? "Daily challenge won · " : "";
+  const prefix = isWon() ? "Daily challenge won · " : game.mode === "archive" ? `${dayLabel(game.daily_date)}, replayed · ` : "";
   byTestId("over-reason").textContent = `${prefix}${reason} · ${game.word1} × ${game.word2}`;
   byTestId("over-score").textContent = String(game.score);
   const reached = rank().name;
@@ -420,7 +443,7 @@ function showGameOver() {
     });
   }
   byTestId("over-note").hidden = !daily;
-  byTestId("past-answers-over").hidden = !daily;
+  byTestId("past-answers-over").hidden = game.mode === "free"; // a replayed day leads back to the archive
   byTestId("share").hidden = !daily;
   byTestId("over-streak").textContent = "";
   nextReady = false;

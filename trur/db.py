@@ -161,6 +161,12 @@ CREATE TABLE user_tokens (
 ) STRICT;
 CREATE INDEX user_tokens_user ON user_tokens(user_id, created_at);
 """,
+    # 5: the daily archive (todo L6). An archive game replays a past day's pair. It is stored as a daily
+    # game with this mark, so no table needs rebuilding for a new mode; boards, streaks and rarity leave
+    # marked games out. One game per player and day still holds: a day played live can't be replayed.
+    """
+ALTER TABLE games ADD COLUMN archive INTEGER NOT NULL DEFAULT 0 CHECK (archive IN (0,1));
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

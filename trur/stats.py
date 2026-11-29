@@ -7,7 +7,8 @@ this module never reads a clock. Stdlib only.
 
 A flagged game still counts as played, won and for the streak: this is the player's own record, not a
 board. Its score and words are left out of the best score and the longest word, as the boards leave
-them out. Hidden players see their own numbers like anyone else.
+them out. Hidden players see their own numbers like anyone else. Archive games (a past day replayed,
+todo L6) count for nothing here.
 """
 
 import sqlite3
@@ -37,13 +38,13 @@ class Stats(TypedDict):
 _GAMES = (
     "SELECT g.daily_date, g.score, g.won, g.flagged,"
     " (SELECT COUNT(*) FROM submissions s WHERE s.game_id = g.id AND s.is_valid = 1) AS found"
-    " FROM games g WHERE g.user_id = ? AND g.mode = 'daily' ORDER BY g.daily_date"
+    " FROM games g WHERE g.user_id = ? AND g.mode = 'daily' AND g.archive = 0 ORDER BY g.daily_date"
 )
 
 # the longest word, the earliest in the alphabet among equals, so the answer never flips between reads
 _LONGEST = (
     "SELECT s.word FROM submissions s JOIN games g ON g.id = s.game_id"
-    " WHERE g.user_id = ? AND g.mode = 'daily' AND g.flagged = 0 AND s.is_valid = 1"
+    " WHERE g.user_id = ? AND g.mode = 'daily' AND g.archive = 0 AND g.flagged = 0 AND s.is_valid = 1"
     " ORDER BY length(s.word) DESC, s.word LIMIT 1"
 )
 

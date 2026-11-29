@@ -60,6 +60,12 @@ def open_you(page: Page) -> None:
     page.get_by_role("tab", name="You").click()
 
 
+def unplayed(api: FakeApi) -> None:
+    """Past answers for a day the player has no game on: the choice to play it comes first (L6)."""
+    answers(api)
+    api.day_game = None
+
+
 def nothing(_: object) -> None:
     pass
 
@@ -153,6 +159,8 @@ STATES = {
     "over-daily": State(f'{SEL.format("stats-over")} [data-stat]', setup=lambda api: daily(api, over=True)),
     "answers": State(f'{SEL.format("answers-list")} li', setup=answers,
                      act=lambda page: page.locator(SEL.format("past-answers-over")).click()),
+    "answers-play": State(SEL.format("answers-play-go"), setup=unplayed,
+                          act=lambda page: page.locator(SEL.format("past-answers-over")).click()),
     "boards": State(f'{SEL.format("boards-rows")} tr', setup=lambda api: setattr(api, "board", long_board(25)),
                     act=lambda page: page.locator(SEL.format("boards-open")).click()),
     "lobby-queue": State(SEL.format("lobby-cancel"), setup=queued),

@@ -32,6 +32,7 @@ ROUTES = {
     ("POST", "/api/games/{game_id}/submit"),
     ("POST", "/api/games/{game_id}/end"),
     ("POST", "/api/events"),
+    ("GET", "/api/daily/{day}"),
     ("GET", "/api/daily/{day}/answers"),
     ("GET", "/api/rankings"),
     ("GET", "/api/rankings/daily"),

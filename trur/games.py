@@ -17,7 +17,7 @@ from trur.config import Settings
 from trur.errors import ApiError
 from trur.solver import MAX_TRIES, Lexicon, Tile, is_win_word, pick_pair, points, word_from_tiles
 
-Mode = Literal["free", "daily"]
+Mode = Literal["free", "daily"]  # as stored; an archive game is a daily game with games.archive = 1
 EndReason = Literal["player", "tries", "all_found", "replaced", "day_closed"]
 
 
@@ -61,7 +61,7 @@ def total_points(answers: tuple[str, ...]) -> int:
 
 class GameState(TypedDict):
     game_id: str
-    mode: Mode
+    mode: Literal["free", "daily", "archive"]  # "archive": a past day replayed (todo L6); it counts nowhere
     daily_date: str | None
     word1: str  # columns
     word2: str  # rows
@@ -163,13 +163,52 @@ def _daily_game(
         return _state(conn, lex, game), True
 
 
+def archive_game(
+    conn: sqlite3.Connection, lex: Lexicon, s: Settings, user_id: str, day: date, now: datetime
+) -> tuple[GameState, bool]:
+    """Replay a past day's pair (todo L6). The bool is True when a game was created.
+
+    Only for a day the player has no game on: a day played live can't be replayed, and an archive game
+    that is over stays over. An open one is returned as it is. Starting one ends the player's other open
+    archive game, so there is one at a time. It reaches no board, no streak and no rarity share.
+    """
+    sweep_abandoned(conn, lex, s, now, user_id)
+    if day >= now.date():
+        raise ApiError(403, "day_not_over", "Only a past day can be replayed.")
+    entry = daily.get_daily_pair(conn, day)
+    if entry is None:
+        raise ApiError(404, "not_found", "There was no daily challenge on that day.")
+    with db.tx(conn):
+        game = conn.execute(
+            "SELECT * FROM games WHERE user_id = ? AND daily_date = ?", (user_id, day.isoformat())
+        ).fetchone()
+        if game is not None:
+            if game["archive"] and game["ended_at"] is None:
+                return _state(conn, lex, game), False
+            raise ApiError(409, "already_played", "You've already played that day.")
+        for other in conn.execute(
+            "SELECT * FROM games WHERE user_id = ? AND archive = 1 AND ended_at IS NULL", (user_id,)
+        ).fetchall():
+            _end(conn, lex, s, other, "replaced", now)
+        game_id = str(uuid.uuid4())
+        answers = lex.solve(entry.word1, entry.word2)
+        conn.execute(
+            "INSERT INTO games (id, user_id, mode, daily_date, word1, word2, total_words, total_points, started_at, archive)"
+            " VALUES (?, ?, 'daily', ?, ?, ?, ?, ?, ?, 1)",
+            (game_id, user_id, day.isoformat(), entry.word1, entry.word2, len(answers), total_points(answers), db.iso(now)),
+        )
+        _log_event(conn, user_id, game_id, "game_started", {"mode": "archive"}, now)
+        game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
+        return _state(conn, lex, game), True
+
+
 def current_game(
     conn: sqlite3.Connection, lex: Lexicon, s: Settings, user_id: str, mode: Mode, now: datetime
 ) -> GameState | None:
     """The player's open game in this mode, so a reload can resume it."""
     sweep_abandoned(conn, lex, s, now, user_id)  # a game from a past day is closed, not resumed
     game = conn.execute(
-        "SELECT * FROM games WHERE user_id = ? AND mode = ? AND ended_at IS NULL", (user_id, mode)
+        "SELECT * FROM games WHERE user_id = ? AND mode = ? AND archive = 0 AND ended_at IS NULL", (user_id, mode)
     ).fetchone()
     return None if game is None else _state(conn, lex, game)
 
@@ -227,7 +266,8 @@ def sweep_abandoned(
     today = now.date().isoformat()
     sql = (
         "SELECT * FROM games WHERE ended_at IS NULL"
-        " AND ((mode = 'daily' AND daily_date < ?) OR (mode = 'free' AND substr(started_at, 1, 10) < ?))"
+        " AND ((mode = 'daily' AND archive = 0 AND daily_date < ?)"
+        "  OR ((mode = 'free' OR archive = 1) AND substr(started_at, 1, 10) < ?))"  # archive: the day it was started
     )
     params: tuple = (today, today)
     if user_id is not None:
@@ -299,8 +339,9 @@ def _load_owned(conn: sqlite3.Connection, user_id: str, game_id: str) -> sqlite3
 
 
 def _day_over(game: sqlite3.Row, now: datetime) -> bool:
-    """A game belongs to its UTC day (daily: daily_date; free: the started_at date) and closes at midnight."""
-    return (game["daily_date"] or game["started_at"][:10]) < now.date().isoformat()
+    """A game belongs to its UTC day (daily: daily_date; free and archive: the started_at date) and closes at midnight."""
+    day = game["started_at"][:10] if game["archive"] else game["daily_date"] or game["started_at"][:10]
+    return day < now.date().isoformat()
 
 
 def _check_word(
@@ -324,7 +365,7 @@ def _check_word(
             "VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
             (game["user_id"], game["id"], game["mode"], word, gained, db.iso(now), month),
         )
-        won = game["mode"] == "daily" and is_win_word(word)
+        won = game["mode"] == "daily" and not game["archive"] and is_win_word(word)
         conn.execute("UPDATE games SET score = score + ?, won = MAX(won, ?) WHERE id = ?", (gained, int(won), game["id"]))
         found = conn.execute("SELECT COUNT(*) FROM submissions WHERE game_id = ? AND is_valid = 1", (game["id"],)).fetchone()[0]
         if found >= game["total_words"]:
@@ -394,7 +435,7 @@ def _state(conn: sqlite3.Connection, lex: Lexicon, game: sqlite3.Row) -> GameSta
     over = game["ended_at"] is not None
     return {
         "game_id": game["id"],
-        "mode": game["mode"],
+        "mode": "archive" if game["archive"] else game["mode"],
         "daily_date": game["daily_date"],
         "word1": game["word1"],
         "word2": game["word2"],
@@ -405,7 +446,8 @@ def _state(conn: sqlite3.Connection, lex: Lexicon, game: sqlite3.Row) -> GameSta
         "score": game["score"],
         "won": bool(game["won"]),
         "game_over": over,
-        "missed_words": _missed(lex, game, found) if over and game["mode"] == "free" else None,
+        # a past day's answers are public, so an archive game lists what was missed, as free play does
+        "missed_words": _missed(lex, game, found) if over and (game["mode"] == "free" or game["archive"]) else None,
         "ranks": rank_thresholds(game["total_points"]),  # from the stored total, as total_words is
     }
 

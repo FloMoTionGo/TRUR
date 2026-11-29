@@ -119,7 +119,10 @@ GameMode = Literal["free", "daily"]
 
 
 class NewGame(Strict):
-    mode: GameMode
+    """`date` only with mode "archive": the past day to replay (todo L6)."""
+
+    mode: Literal["free", "daily", "archive"]
+    date: Annotated[str | None, Field(max_length=10)] = None
 
 
 Coord = Annotated[int, Field(ge=0, le=9)]
@@ -242,8 +245,13 @@ def me(player: Player) -> dict:
 def new_game(
     body: NewGame, response: Response, conn: Conn, s: Cfg, lex: Lex, rng: Rng, player: Player, now: Now, limiter: Limiter,
 ) -> dict:
+    if (body.mode == "archive") != (body.date is not None):
+        raise ApiError(422, "invalid_request", "A date goes with the archive mode, and only with it.")
     limiter.check(f"games:{player['id']}", s.rl_games_per_player_hour, 3600)
-    state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now)
+    if body.mode == "archive":
+        state, created = games.archive_game(conn, lex, s, player["id"], parse_day(body.date), now)
+    else:
+        state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now)
     response.status_code = 201 if created else 200
     return state
 
@@ -281,12 +289,19 @@ def parse_day(raw: str) -> date:
     raise ApiError(422, "invalid_request", "The date is not valid.")
 
 
+@router.get("/api/daily/{day}")
+def day_summary(day: str, request: Request, conn: Conn, lex: Lex, now: Now) -> dict:
+    """A past day without its answers, and whether the caller has a game on it (todo L6)."""
+    player = auth.user_for_token(conn, request.cookies.get(auth.COOKIE))  # optional
+    return daily.day_summary(conn, lex, player["id"] if player else None, parse_day(day), now.date())
+
+
 @router.get("/api/daily/{day}/answers")
 def answers(day: str, request: Request, conn: Conn, lex: Lex, now: Now) -> dict:
     player = auth.user_for_token(conn, request.cookies.get(auth.COOKIE))  # optional: adds the caller's finds
     return daily.daily_answers(
         conn, lex, player["id"] if player else None, parse_day(day), now.date(),
-        request.app.state.rarity, request.app.state.settings.rarity_min_players,
+        request.app.state.rarity, request.app.state.settings.rarity_min_players, db.iso(now),
     )
 
 

@@ -134,13 +134,13 @@ class RarityCache:
             return cached
 
 
-# Hidden players and flagged games are left out, as on the boards.
+# Hidden players and flagged games are left out, as on the boards; so are archive games.
 _RARITY = (
     "SELECT s.word, COUNT(*) AS n, (SELECT COUNT(DISTINCT g2.user_id) FROM games g2 JOIN users u2 ON u2.id = g2.user_id"
-    "   WHERE g2.daily_date = :day AND g2.flagged = 0 AND u2.hidden = 0"
+    "   WHERE g2.daily_date = :day AND g2.archive = 0 AND g2.flagged = 0 AND u2.hidden = 0"
     "   AND EXISTS (SELECT 1 FROM submissions s2 WHERE s2.game_id = g2.id AND s2.is_valid = 1)) AS players"
     " FROM submissions s JOIN games g ON g.id = s.game_id JOIN users u ON u.id = g.user_id"
-    " WHERE g.daily_date = :day AND g.flagged = 0 AND u.hidden = 0 AND s.is_valid = 1 GROUP BY s.word"
+    " WHERE g.daily_date = :day AND g.archive = 0 AND g.flagged = 0 AND u.hidden = 0 AND s.is_valid = 1 GROUP BY s.word"
 )
 
 
@@ -162,7 +162,7 @@ def rarest_found(
     best: tuple[int, int, str, str] | None = None
     for row in conn.execute(
         "SELECT g.daily_date, s.word FROM submissions s JOIN games g ON g.id = s.game_id"
-        " WHERE g.user_id = ? AND g.mode = 'daily' AND g.flagged = 0 AND s.is_valid = 1"
+        " WHERE g.user_id = ? AND g.mode = 'daily' AND g.archive = 0 AND g.flagged = 0 AND s.is_valid = 1"
         " AND g.daily_date >= ? AND g.daily_date < ?",
         (user_id, since.isoformat(), today.isoformat()),
     ):
@@ -175,9 +175,31 @@ def rarest_found(
     return None if best is None else {"word": best[2], "share": best[0], "date": best[3]}
 
 
+def day_summary(conn: sqlite3.Connection, lex: Lexicon, user_id: str | None, day: date, today: date) -> dict:
+    """A past day without its answers: the pair, how many words, and whether the caller has a game on it.
+
+    `game` is "daily" (played live), "archive" (replayed, over), "open" (an archive game still running) or
+    null. The page asks this first, so it can offer "Play this day" before any answer is on the screen.
+    """
+    if day >= today:
+        raise ApiError(403, "day_not_over", "Answers are published after midnight UTC.")
+    entry = get_daily_pair(conn, day)
+    if entry is None:
+        raise ApiError(404, "not_found", "There was no daily challenge on that day.")
+    game = None
+    if user_id is not None:
+        row = conn.execute(
+            "SELECT archive, ended_at FROM games WHERE user_id = ? AND daily_date = ?", (user_id, day.isoformat())
+        ).fetchone()
+        if row is not None:
+            game = "daily" if not row["archive"] else "open" if row["ended_at"] is None else "archive"
+    return {"date": day.isoformat(), "word1": entry.word1, "word2": entry.word2,
+            "total_words": len(lex.solve(entry.word1, entry.word2)), "game": game}
+
+
 def daily_answers(
     conn: sqlite3.Connection, lex: Lexicon, user_id: str | None, day: date, today: date,
-    cache: RarityCache | None = None, min_players: int = 0,
+    cache: RarityCache | None = None, min_players: int = 0, ended_at: str = "",
 ) -> dict:
     """A past day's full answer list, plus the caller's own finds. Today and later stay hidden (S3).
 
@@ -196,6 +218,10 @@ def daily_answers(
             "SELECT id FROM games WHERE user_id = ? AND daily_date = ?", (user_id, day.isoformat())
         ).fetchone()
         if game is not None:
+            # Seeing the answers ends an archive game on that day: it can't go on with the list open.
+            conn.execute(
+                "UPDATE games SET ended_at = ? WHERE id = ? AND archive = 1 AND ended_at IS NULL", (ended_at, game["id"])
+            )
             found = [r["word"] for r in conn.execute(
                 "SELECT word FROM submissions WHERE game_id = ? AND is_valid = 1 ORDER BY id", (game["id"],)
             )]

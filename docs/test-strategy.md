@@ -167,6 +167,7 @@ E2E against a mocked API (see §5).
   - `POST /api/users` → sets the cookie and returns 201 `{nickname}`. The database stores `sha256(token)`, never the token.
   - `GET /api/users/me` → the nickname, or 401 without a cookie.
   - `POST /api/users/me/recovery` and `POST /api/users/recover` → a code of four made-up words, stored only as a salted scrypt hash; recovering signs a second browser in as the same player and leaves the first signed in; an unknown nickname, a player without a code and a wrong code answer the same 403; a new code ends the old one; guessing is limited per IP and per nickname; a signed-in browser is refused before the code is read.
+  - Archive (L6): an archive game leaves `rankings`, every board, the player's statistics and the day's rarity as they were, while it runs and after it ends; a win word wins nothing; only a past day without a game can be replayed; opening the answers ends the reader's own archive game on that day and no one else's; the day summary holds no answer.
   - Rarity (L5): with 5 players a past day's answers carry `players` and a `share` per word, with 4 neither; hidden players, flagged games and players without a word aren't counted; a day is counted with one query and then read from the cache; the statistics name the rarest find of the last 30 closed days.
   - `GET /api/users/me/stats` → the caller's own daily record, whatever the query string says; 401 without a cookie, as above.
   - `POST /api/users` with a valid cookie → 409 `already_registered`.

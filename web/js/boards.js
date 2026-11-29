@@ -19,8 +19,12 @@ const DAY_MS = 86_400_000;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const playBox = byTestId("answers-play");
+
 let day = null;      // the date on screen, YYYY-MM-DD
 let lastDay = null;  // the latest day whose answers are out
+let playDay = null;  // (iso) => starts that day's archive game; given by the game screen
+let shown = null;    // (iso, answers) => told when the player chose to see a day's answers
 
 export const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -30,8 +34,14 @@ export function dayLabel(iso, withYear = false) {
   return withYear ? `${label} ${d.getUTCFullYear()}` : label;
 }
 
-async function load(iso) {
+// A day the player has no game on, or an archive game still open, gets the choice first (L6): play it,
+// or see the answers. Only `reveal` fetches the answers then; the summary holds none.
+async function load(iso, reveal = false) {
   try {
+    if (!reveal) {
+      const summary = await api.daySummary(iso);
+      if (summary.game === null || summary.game === "open") return { kind: "unplayed", data: summary };
+    }
     return { kind: "ok", data: await api.answers(iso) };
   } catch (err) {
     if (err instanceof ApiError && err.code === "day_not_over") return { kind: "hidden" };
@@ -41,7 +51,9 @@ async function load(iso) {
 }
 
 // Opens on the game's own day once it's over, else on the day before.
-export async function showAnswers(gameDay, back) {
+export async function showAnswers(gameDay, back, play, onShown) {
+  playDay = play;
+  shown = onShown;
   lastDay = gameDay;
   let result = await load(gameDay);
   if (result.kind === "hidden") {
@@ -59,6 +71,20 @@ function render(iso, result) {
   next.disabled = iso >= lastDay;
   list.replaceChildren();
   you.hidden = true;
+  playBox.hidden = result.kind !== "unplayed";
+  list.hidden = result.kind === "unplayed";
+  if (result.kind === "unplayed") {
+    const s = result.data;
+    meta.textContent = `${s.word1} × ${s.word2} · ${s.total_words} words`;
+    legend.hidden = true;
+    empty.hidden = true;
+    const open = s.game === "open";
+    byTestId("answers-play-text").textContent = open
+      ? "You’re replaying this day. Go on, or see its answers."
+      : "You didn’t play this day. Play it now, or see its answers.";
+    byTestId("answers-play-go").textContent = open ? "Go on playing" : "Play this day";
+    return;
+  }
   if (result.kind !== "ok") {
     meta.textContent = "";
     legend.hidden = true;
@@ -110,6 +136,12 @@ async function go(step) {
   render(iso, await load(iso));
 }
 
+byTestId("answers-show").addEventListener("click", async () => {
+  const result = await load(day, true);
+  render(day, result);
+  if (result.kind === "ok" && shown) shown(day, result.data); // the server has ended an archive game on that day
+});
+byTestId("answers-play-go").addEventListener("click", () => { if (playDay) playDay(day); });
 prev.addEventListener("click", () => go(-1));
 next.addEventListener("click", () => { if (day < lastDay) go(1); });
 byTestId("answers-back").addEventListener("click", popScreen);

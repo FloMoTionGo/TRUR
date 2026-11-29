@@ -216,8 +216,14 @@ def test_past_answers_before_midnight_show_yesterday(game_page: Page) -> None:
     open_daily(game_page)
     game_page.locator(SEL.format("past-answers")).click()
     expect(game_page.locator(SEL.format("answers-date"))).to_have_text("Sat 10 Oct 2026")
-    expect(game_page.locator(SEL.format("answers-meta"))).to_contain_text("STRONG × MEANING")
+    expect(game_page.locator(SEL.format("answers-meta"))).to_have_text("STRONG × MEANING · 2 words")
+    # a day not played: the choice comes first, and no answer is on the page (L6)
+    expect(game_page.locator(SEL.format("answers-play-text"))).to_have_text("You didn’t play this day. Play it now, or see its answers.")
+    expect(game_page.locator(SEL.format("answers-list"))).to_be_hidden()
+    assert "GENERATION" not in game_page.locator("#screen-answers").inner_text()
+    game_page.locator(SEL.format("answers-show")).click()
     expect(game_page.locator(SEL.format("answers-list")).locator("li").first).to_have_text("GENERATION25")
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_hidden()
     expect(game_page.locator(SEL.format("answers-next"))).to_be_disabled()  # today's answers aren't out
     expect(game_page.locator(SEL.format("answers-you"))).to_be_hidden()  # no daily game that day
     game_page.locator(SEL.format("answers-back")).click()
@@ -242,8 +248,10 @@ def test_past_answers_after_midnight_mark_your_finds(game_page: Page, live_serve
     game_page.locator(SEL.format("answers-prev")).click()
     expect(game_page.locator(SEL.format("answers-date"))).to_have_text("Sat 10 Oct 2026")
     expect(game_page.locator(SEL.format("answers-you"))).to_be_hidden()
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_visible()  # not played: the choice, not the list
     game_page.locator(SEL.format("answers-prev")).click()
     expect(game_page.locator(SEL.format("answers-empty"))).to_have_text("There was no daily challenge on that day.")
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_hidden()
     game_page.locator(SEL.format("answers-back")).click()
     expect(game_page.locator(SEL.format("over-score"))).to_have_text("25")  # back where it came from
 
@@ -735,3 +743,55 @@ def test_the_statistics_name_the_rarest_find(page: Page, live_server, fake_api, 
     open_you(page)
     expect(page.locator(SEL.format("stats-rarest"))).to_have_text("Rarest find: DEARER, found by 8 % of players")
     assert console_errors == []
+
+
+# --- the daily archive (L6): STRONG across, MEANING down on 2026-10-10 ---
+
+SAGE = [(2, 0), (1, 5)]  # SA GE
+
+
+def test_a_past_day_is_replayed_from_past_answers(game_page: Page) -> None:
+    open_daily(game_page)
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
+    expect(game_page.locator(".grid .head:not(.head-col)")).to_have_text(list("MEANING"))
+    expect(game_page.locator(SEL.format("answers-note"))).to_have_text("Sat 10 Oct, replayed. It counts for no board and no streak.")
+    expect(game_page.locator(SEL.format("won"))).to_be_hidden()
+    play(game_page, *SAGE)
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+
+    game_page.locator(SEL.format("past-answers")).click()  # back to the archive with the game still open
+    expect(game_page.locator(SEL.format("answers-play-text"))).to_have_text("You’re replaying this day. Go on, or see its answers.")
+    expect(game_page.locator(SEL.format("answers-play-go"))).to_have_text("Go on playing")
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+
+    game_page.locator(SEL.format("end")).click()
+    expect(game_page.locator(SEL.format("over-reason"))).to_have_text("Sat 10 Oct, replayed · You ended the game · STRONG × MEANING")
+    expect(game_page.locator(f'{SEL.format("missed")} li')).to_have_text(["GENERATION25"])  # a past day's answers are public
+    expect(game_page.locator(SEL.format("share"))).to_be_hidden()
+    expect(game_page.locator(SEL.format("stats-over"))).to_be_hidden()
+    game_page.locator(SEL.format("past-answers-over")).click()
+    expect(game_page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')).to_have_text(["SAGE4"])
+    game_page.locator(SEL.format("answers-back")).click()
+
+    open_you(game_page)  # it counted for nothing
+    expect(stat(game_page, "stats-you", "played")).to_have_text("0")
+    game_page.get_by_role("tab", name="Today’s daily").click()
+    expect(game_page.locator(SEL.format("boards-empty"))).to_be_visible()
+
+
+def test_showing_the_answers_ends_a_replayed_day(game_page: Page) -> None:
+    open_daily(game_page)
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-show")).click()
+    expect(game_page.locator(SEL.format("answers-list")).locator("li").first).to_have_text("GENERATION25")
+    game_page.locator(SEL.format("answers-back")).click()
+    # back from the answers the game is over, and nothing more can be sent
+    expect(game_page.locator(SEL.format("over-reason"))).to_have_text("Sat 10 Oct, replayed · You ended the game · STRONG × MEANING")
+    expect(game_page.locator(f'{SEL.format("missed")} li')).to_have_text(["GENERATION25", "SAGE4"])
+    expect(game_page.locator(SEL.format("over-score"))).to_have_text("0")

@@ -570,6 +570,12 @@ button:disabled { cursor: default; }
   font-size: 12px;
 }
 .answers-list li { display: flex; justify-content: space-between; padding: 1px 4px; }
+/* a day not played yet (L6): play it, or see its answers */
+.answers-play { padding: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; background: var(--panel); border-radius: 16px; }
+.answers-play-text { margin: 0; font-size: 16px; font-weight: 600; }
+.answers-play-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.answers-play .button:not(.button-primary) { background: var(--ground); }
+.answers-play-note { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 /* how rare a word was (L5): a bar under it, as wide as the share of that day's players who found it */
 .answers-list li[data-share] { position: relative; padding-bottom: 5px; }
 .answers-list li[data-share]::after {

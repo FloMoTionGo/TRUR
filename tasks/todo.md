@@ -775,9 +775,11 @@ Step one is done (2026-11-29): the test fake answers the match routes from a Mat
 
 ### L6: Daily archive
 **Description:** Past answers gets a "Play this day" button, shown before the answers are. An archive game is a new mode that never reaches a board, a streak or the rarity shares.
+
+Built as mode `archive` in the API and as a daily game with `archive = 1` in the database (migration 5): a new value in the `mode` checks would have meant rebuilding `games` and `submissions`. Rules chosen on the way, for the owner to confirm (docs/plan.md, "Daily archive"): a day played live can't be replayed; a replayed day can't be replayed again; one archive game at a time; it closes at midnight UTC of the day it was started. A reload opens the free game, and Past answers leads back to the open archive game.
 **Acceptance criteria:**
-- [ ] The API tests show an archive game can't change `rankings` or B2's numbers
-- [ ] Opening the answers for a day ends any archive game on it
+- [x] The API tests show an archive game can't change `rankings` or B2's numbers (nor a board, nor the day's rarity shares)
+- [x] Opening the answers for a day ends any archive game on it (the reader's own; the page then shows the game over)
 
 **Dependencies:** T31 · **Files:** trur/games.py, trur/api.py, trur/db.py (migration for the mode check), web/js/game.js, tests/test_games.py · **Scope:** M
 

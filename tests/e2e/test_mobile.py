@@ -1,6 +1,7 @@
 """Phones (docs/test-strategy.md §7): cases per P task, on the --devices set (portrait only until P14)."""
 
 import re
+import sqlite3
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -746,6 +747,64 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     press(phone.locator(SEL.format("end")))
     press(phone.locator(SEL.format("end-go")))  # phones ask first (P10)
     expect(phone.locator(SEL.format("over-score"))).to_have_text("25")
+
+
+# --- Checkpoint I: all screens on phones ---
+
+SCRIPT_NAME = "<img src=x onerror=window.__x=1>"
+
+
+def test_checkpoint_i_flows_1_2_and_5_to_8_by_touch(phone: Page, live_server) -> None:
+    """Nickname, a word, the end, a new game, the boards with a hostile nickname, and the daily with its
+    answers screen: every step a tap, on the real backend (TS §7, the checkpoint I gate)."""
+    conn = sqlite3.connect(live_server.app.state.settings.db_path)
+    with conn:
+        conn.execute("INSERT INTO users (id, token_hash, nickname, nickname_key, created_at) VALUES (?, ?, ?, ?, ?)",
+                     ("xss-user", "0" * 64, SCRIPT_NAME, SCRIPT_NAME.lower(), "2026-10-11T00:00:00.000000Z"))
+        conn.execute("INSERT INTO rankings VALUES ('xss-user', 'free', '2026-10', 99, 0)")
+    conn.close()
+
+    phone.goto(live_server.base_url + "/")                      # flow 1: the nickname, then the first game
+    phone.locator("#nick").fill("Tester")
+    press(phone.get_by_role("button", name="Play"))
+    phone.locator(".tile").first.wait_for()
+    press(phone.locator(SEL.format("help-done")))
+    for rc in (GE, AR):                                         # flow 2: a word is accepted
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+
+    press(phone.locator(SEL.format("end")))                     # flow 5: the end, and a new game
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator(SEL.format("over-found"))).to_have_text("GEAR4")
+    assert l1(snapshot(phone)) == []
+    press(phone.locator(SEL.format("new-game")))
+    press(phone.locator(SEL.format("hints-go")))
+    expect(phone.locator("#screen-game")).to_be_visible()
+    expect(phone.locator(SEL.format("score"))).to_have_text("0")
+
+    press(phone.locator(SEL.format("boards-open")))             # flows 6 and 8: the board, names as text
+    rows = phone.locator(f'{SEL.format("boards-rows")} tr')
+    expect(rows).to_have_text([f"1{SCRIPT_NAME}99", "2Tester (you)4"])
+    expect(phone.locator("#screen-boards img")).to_have_count(0)
+    assert phone.evaluate("window.__x") is None
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
+    press(phone.locator(SEL.format("boards-back")))
+
+    press(phone.locator(SEL.format("mode-daily")))              # flow 7: the daily, won, and yesterday's answers
+    expect(phone.locator(".grid .head-col")).to_have_text(list("MEDICAL"))
+    for rc in DEMOCRATIC:
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("won"))).to_be_visible()
+    press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator(SEL.format("over-score"))).to_have_text("25")
+    press(phone.locator(SEL.format("past-answers-over")))
+    expect(phone.locator(SEL.format("answers-date"))).to_contain_text("10 Oct")
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
 
 
 # --- P13: back gesture ---

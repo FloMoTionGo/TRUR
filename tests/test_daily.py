@@ -18,7 +18,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from tests.conftest import FIXTURES, FakeClock, LiveServer, make_client, make_settings
+from tests.conftest import FIXTURES, FakeClock, LiveServer, make_client, make_settings, run_async
 from tests.test_games import burst, live_player
 from trur import auth, daily, db, games
 from trur.api import router as api_router
@@ -467,7 +467,7 @@ def test_two_players_racing_for_a_fallback_get_one_pair(live_server: LiveServer,
         async with httpx.AsyncClient(base_url=live_server.base_url, timeout=30) as c:
             return await asyncio.gather(*(c.post(GAMES, json=DAILY_START, headers=h) for h in heads))
 
-    responses = asyncio.run(run())
+    responses = run_async(run())
     assert [r.status_code for r in responses] == [201, 201]
     assert len({(r.json()["word1"], r.json()["word2"]) for r in responses}) == 1
     conn = db.connect(db_path)

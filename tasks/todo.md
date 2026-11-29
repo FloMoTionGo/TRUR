@@ -795,15 +795,19 @@ Built for the solo game. A typed first letter shows in the word well as "G…" u
 
 ### B4: The whole suite in one process
 **Description:** `pytest -m "not smoke"` in one process fails eight tests in test_daily, test_games and test_lobby with "asyncio.run() cannot be called from a running event loop" once the browser tests have run first. Each file passes alone, and CI runs the groups in separate jobs, so only local full runs are hit. First check whether `main` before the restyle shows it too.
+
+Cause: Playwright's sync API keeps an event loop running in the main thread for as long as its session-wide browser fixtures live, and `asyncio.run()` refuses to start under a running loop. The restyle had nothing to do with it; one browser test followed by tests/test_games.py is enough to show it (15 failures). Fixed in the tests: `tests.conftest.run_async` runs `asyncio.run()` in a thread of its own, and the nine calls use it.
 **Acceptance criteria:**
-- [ ] One local `pytest -m "not smoke"` run is green, or the README says to run the two groups separately and why
+- [x] One local `pytest -m "not smoke"` run is green, or the README says to run the two groups separately and why
 
 **Dependencies:** none · **Files:** tests/conftest.py or README.md · **Scope:** S
 
 ### B5: Caching for the static files
 **Description:** The static mount sends no `Cache-Control`, so browsers decide for themselves how long to keep the stylesheet and scripts. Measure a repeat visit first. If files are refetched or served stale after a deploy, add a version to the asset URLs in index.html and a long lifetime for versioned files and the font.
+
+Measured: no `Cache-Control`, an `ETag` on every file, a 304 on revalidation. So a browser guessed the lifetime, and a stale script against a new page was possible after a deploy. Decided against versioned URLs, which would need a build step for the scripts' imports of each other: the page, scripts, stylesheet and images now say `no-cache` (revalidated on every load, a 304 while unchanged), and the font is kept for a year.
 **Acceptance criteria:**
-- [ ] A note in docs/architecture.md says what was measured and what was decided
+- [x] A note in docs/architecture.md says what was measured and what was decided
 
 **Dependencies:** none · **Files:** trur/app.py, web/index.html, docs/architecture.md, tests/test_static.py · **Scope:** S
 

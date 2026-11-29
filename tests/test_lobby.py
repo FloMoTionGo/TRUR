@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.conftest import FakeClock, make_settings
+from tests.conftest import FakeClock, make_settings, run_async
 from tests.test_match import GARDEN_SUMMER, tiles
 from trur import daily, db, games, match
 from trur.config import Settings
@@ -652,7 +652,7 @@ def ticker(lobby: Lobby, clock: FakeClock, scenario: Callable[[], Awaitable[None
             stop.set()
             await task
 
-    asyncio.run(main())
+    run_async(main())
 
 
 async def until(q: asyncio.Queue[Item], event: str) -> dict:

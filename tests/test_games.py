@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.conftest import FakeClock, LiveServer, db_snapshot, make_client, make_settings
+from tests.conftest import FakeClock, LiveServer, db_snapshot, make_client, make_settings, run_async
 from trur import games
 from trur.app import create_app
 from trur.config import Settings
@@ -536,7 +536,7 @@ def burst(base_url: str, headers: dict[str, str], path: str, body: dict, n: int)
         async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=30) as c:
             return await asyncio.gather(*(c.post(path, json=body) for _ in range(n)))
 
-    return asyncio.run(run())
+    return run_async(run())
 
 
 def test_parallel_identical_submits_score_once(live_server: LiveServer, db_path: Path) -> None:

@@ -1,3 +1,4 @@
+import asyncio
 import random
 import shutil
 import socket
@@ -5,10 +6,10 @@ import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypeVar
 
 import pytest
 import uvicorn
@@ -24,6 +25,33 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 ROOT = FIXTURES.parent.parent
 ORIGIN = "https://testserver"
 DEFAULT_NOW = datetime(2026, 10, 11, 12, 0, 0, tzinfo=timezone.utc)
+
+T = TypeVar("T")
+
+
+def run_async(main: Coroutine[Any, Any, T]) -> T:
+    """asyncio.run() in a thread of its own.
+
+    Playwright's sync API keeps an event loop running in the main thread for as long as its session-wide
+    browser fixtures live, and asyncio.run() refuses to start under a running loop. So once a browser
+    test had run, every later test that called asyncio.run() in the same process failed (todo B4).
+    """
+    out: list[T] = []
+    errors: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            out.append(asyncio.run(main))
+        except BaseException as exc:  # handed to the calling thread
+            errors.append(exc)
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    thread.join()
+    if errors:
+        raise errors[0]
+    return out[0]
+
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

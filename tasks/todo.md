@@ -769,7 +769,7 @@ Step one is done (2026-11-29): the test fake answers the match routes from a Mat
 - Results: the fourth player is cut at the fold with nothing to say the list scrolls.
 **Acceptance criteria:**
 - [x] `scripts.mobile_shots --list` shows the five multiplayer screens
-- [ ] The approved artboards are linked in docs/multiplayer.md
+- [x] The five findings are fixed, each with a test in tests/e2e/test_match_design.py (2026-11-29; the owner chose "just fix the five" over a canvas review, so there are no artboards to link): the whole hint on desktop, value labels on the drawn tile, the three match buttons on one row from 320 px, the vote centred on desktop and one wide button per word on phones (the button carries "1st · 5 points"; phones show no slots), a "More below" cue on the results while the list runs on under the fold
 
 **Dependencies:** none · **Files:** tests/e2e/screens.py, scripts/mobile_shots.py, web/css/app.css, docs/multiplayer.md, baselines · **Scope:** M
 

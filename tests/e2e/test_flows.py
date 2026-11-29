@@ -148,7 +148,7 @@ def test_flow_9_grids_fit_the_game_area(page: Page, live_server, fake_api, conso
     assert len(boxes) == len(word1) * len(word2)
     for b in boxes:
         assert app["x"] <= b["x"] and b["x"] + b["width"] + 3 <= found["x"]  # +3: the drop shadow
-        assert app["y"] + 64 <= b["y"] and b["y"] + b["height"] + 3 <= app["y"] + 640 - 88
+        assert app["y"] + 64 <= b["y"] and b["y"] + b["height"] + 3 <= app["y"] + 640 - 112
     for a, b in zip(boxes, boxes[1:]):
         if a["y"] == b["y"]:
             assert a["x"] + a["width"] <= b["x"]  # no overlap within a row

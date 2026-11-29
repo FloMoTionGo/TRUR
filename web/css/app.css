@@ -1044,6 +1044,9 @@ html:has(dialog[open]) { overflow: hidden; }
 .m-side .m-showcase { padding: 8px 14px; display: flex; flex-direction: column; gap: 2px; border-bottom: 2px solid var(--line); font-size: 12px; color: var(--muted); }
 .m-side .m-showcase strong { font-family: var(--font-tile); font-size: 15px; color: var(--ink); overflow-wrap: anywhere; }
 .m-words { display: none; } /* phones only: a one-line strip instead of the side panel */
+#screen-match .solution { gap: 8px; }
+#screen-match .solution .button { padding: 0 14px; } /* room for the whole hint in the well (U5) */
+#screen-match .solution-word { flex: 1 0 auto; }
 .button-showcase { background: var(--orange); color: var(--on-orange); box-shadow: 0 4px 0 var(--orange-edge); font-weight: 700; } /* orange: Submit is the olive one */
 
 /* the popup stack: over the bottom of the side panel on desktop, never over the grid */
@@ -1082,6 +1085,7 @@ html:has(dialog[open]) { overflow: hidden; }
 
 /* the creativity vote */
 .vote-main, .res-main { flex: 1; min-height: 0; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+.vote-main { justify-content: safe center; } /* a short screen: in the middle, not at the top with a void below (U5) */
 .vote-cands { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .cand {
   min-height: 48px;
@@ -1119,6 +1123,23 @@ html:has(dialog[open]) { overflow: hidden; }
 .res-words { list-style: none; margin: 0 0 0 36px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-family: var(--font-tile); font-size: 13px; }
 .res-words li { display: flex; gap: 6px; }
 .res-words .pts { opacity: .75; }
+/* "More below": pinned to the lower edge of the scrolling column while match.js sees more under the fold */
+.res-more { position: sticky; bottom: -20px; flex: none; height: 0; margin-top: -16px; display: none; pointer-events: none; }
+.res-main[data-more="true"] .res-more { display: block; }
+.res-more::before { content: ""; position: absolute; left: -24px; right: -24px; bottom: 0; height: 56px; background: linear-gradient(transparent, var(--ground)); }
+.res-more span {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  background: var(--ink);
+  color: var(--ground);
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .res-missed { flex: none; display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 20px; overflow: hidden; }
 .res-missed .over-head { border-bottom: 2px solid var(--line); }
 .res-missed .over-grid { flex: none; }
@@ -1146,8 +1167,10 @@ html:has(dialog[open]) { overflow: hidden; }
   #screen-match .solution { min-height: 0; flex-wrap: wrap; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
   #screen-match .solution-word { flex: 1 0 100%; height: auto; min-height: 40px; padding: 4px 12px; }
   #screen-match .preview { margin-left: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
-  #screen-match .solution .button { min-height: 48px; }
+  #screen-match .solution .button { min-height: 48px; padding: 0 10px; white-space: nowrap; } /* three on one row from 320 px (U5) */
   #screen-match [data-testid="m-submit"] { flex: 1; } /* Showcase on the far left, Submit wide on the right */
+  /* the value sits on the drawn tile (::before, half a gap in), clear of its rounded corner */
+  #m-grid .tile[data-label]::after { right: calc(var(--gap) / 2 + 4px); bottom: calc(var(--gap) / 2 + 3px); font-size: 9px; }
   /* phones: only the newest popup, on one line over the preview row, so Submit and Clear stay in view
      (the stack has no room here; the screen reader still hears every one) */
   .popups {
@@ -1163,7 +1186,12 @@ html:has(dialog[open]) { overflow: hidden; }
   /* the column scrolls itself, above the action area: overflowing a squeezed column ran the lists on
      under Play again (live, 2026-10-15) */
   .vote-main, .res-main { padding: 16px 12px; overscroll-behavior: contain; }
-  .vote-slots { flex-direction: column; }
+  .vote-slots { display: none; } /* the wide word buttons carry their rank; slots under them ran off a 568 px screen */
+  .vote-cands { flex-direction: column; flex-wrap: nowrap; }
+  .cand { width: 100%; min-height: 56px; justify-content: space-between; font-size: 19px; } /* one wide button per word (U5) */
+  .cand-rank { font-size: 14px; }
+  .res-more { bottom: -16px; }
+  .res-more::before { left: -12px; right: -12px; }
   .res-detail, .res-words { margin-left: 0; }
   .lobby-count { font-size: 72px; }
 }

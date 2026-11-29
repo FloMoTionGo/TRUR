@@ -18,6 +18,7 @@ const WARNING_MS = 10000;  // the 10-s warning (§3.1)
 const MIN_TILES = 2;
 const RANK_POINTS = [5, 3, 1];
 const RANK_NAMES = ["1st", "2nd", "3rd"];
+const rankLabel = (i) => `${RANK_NAMES[i]} · ${RANK_POINTS[i]} ${RANK_POINTS[i] === 1 ? "point" : "points"}`;
 const RESULTS_LINK = /^#match\/([0-9a-f-]{36})$/;
 // The phases a stream belongs to; "message" and "results" have none.
 const ACTIVE = new Set(["queued", "forming", "countdown", "running", "voting"]);
@@ -400,8 +401,7 @@ function render() {
   const preview = $("m-preview");
   preview.dataset.empty = String(!word);
   const touch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
-  // Phones give the preview a row of its own; on desktop it shares the bar with three buttons.
-  setText(preview, word ? `→ ${word}` : touch ? "Tap tiles to build a word" : "Click tiles");
+  setText(preview, word ? `→ ${word}` : touch ? "Tap tiles to build a word" : "Click tiles to build a word");
 
   const open = phase === "running";
   byTestId("m-submit").disabled = busy || !open || selection.length < MIN_TILES;
@@ -569,20 +569,20 @@ function renderVote() {
     if (rank >= 0) {
       const badge = document.createElement("span");
       badge.className = "cand-rank";
-      badge.textContent = RANK_NAMES[rank];
+      badge.textContent = rankLabel(rank); // phones show no slots: the button carries its rank
       button.append(badge);
     }
     li.append(button);
     return li;
   }));
-  $("vote-slots").replaceChildren(...RANK_POINTS.slice(0, slots).map((points, i) => {
+  $("vote-slots").replaceChildren(...RANK_POINTS.slice(0, slots).map((_, i) => {
     const li = document.createElement("li");
     li.className = "slot";
     const id = vote.ranking[i];
     li.dataset.filled = String(Boolean(id));
     const label = document.createElement("span");
     label.className = "slot-label";
-    label.textContent = `${RANK_NAMES[i]} · ${points} points`;
+    label.textContent = rankLabel(i);
     const word = document.createElement("strong");
     word.textContent = id ? vote.candidates.find((c) => c.id === id).word : "–";
     li.append(label, word);
@@ -649,9 +649,18 @@ function showResults(res) {
   $("res-missed").replaceChildren(...wordList(missed));
   $("res-missed").closest("section").hidden = missed.length === 0;
   show("results");
+  markMore();
   const winner = res.players.find((p) => p.place === 1);
   if (winner) announce("status", `Results. ${winner.nickname} wins with ${winner.score} points.`);
 }
+
+// "More below" over the results' lower edge while the list runs on under the fold (U5).
+const resMain = document.querySelector(".res-main");
+function markMore() {
+  resMain.dataset.more = String(resMain.scrollHeight - resMain.scrollTop - resMain.clientHeight > 4);
+}
+resMain.addEventListener("scroll", markMore, { passive: true });
+new ResizeObserver(markMore).observe(resMain);
 
 function playerItem(p) {
   const li = document.createElement("li");

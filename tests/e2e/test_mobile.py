@@ -323,24 +323,47 @@ def test_p5_7_desktop_width_closes_the_sheet(phone: Page, live_server, lex: Lexi
     assert [round(box[k], 2) for k in ("x", "y", "width", "height")] == want[1:5]
 
 
+# Records each data-flash value with the animation it starts, at the moment it is set. The flash lasts one
+# second, so the test holds the page's clock: read from outside, a slow run saw the flash already gone, or
+# sent the second word after it had cleared and got "a" again instead of "b".
+WATCH_FLASH = """() => {
+  const found = document.querySelector('[data-testid="found-open"]');
+  window.__flashLog = [];
+  new MutationObserver(() => window.__flashLog.push({
+    flash: found.dataset.flash ?? null,
+    animation: getComputedStyle(found.querySelector('.found-flash')).animationName,
+  })).observe(found, { attributes: true, attributeFilter: ['data-flash'] });
+}"""
+
+
+def flash_log(page: Page, length: int) -> list[dict]:
+    page.wait_for_function("n => window.__flashLog.length >= n", arg=length)
+    return page.evaluate("window.__flashLog")
+
+
 def test_p5_8_accepted_word_flashes_the_found_button(phone: Page, live_server, lex: Lexicon) -> None:
     open_page(phone, live_server, lex)
     found = phone.locator(SEL.format("found-open"))
     flash = phone.locator(".found-flash")
+    phone.clock.install()
+    phone.clock.pause_at(phone.evaluate("Date.now()") + 1)  # timers fire only on run_for from here on
+    phone.evaluate(WATCH_FLASH)
     for rc in (GE, AR):
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
-    expect(found).to_have_attribute("data-flash", "a")
+    assert flash_log(phone, 1) == [{"flash": "a", "animation": "flash-a"}]
     expect(flash).to_have_text("+4 · Apprentice")  # the first word of GARDEN × SUMMER reaches the first rank (L3)
-    assert phone.evaluate("getComputedStyle(document.querySelector('.found-flash')).animationName") == "flash-a"
 
     phone.emulate_media(reduced_motion="reduce")
     for rc in ((4, 3), (5, 4)):  # DE ER
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
+    assert flash_log(phone, 2)[1] == {"flash": "b", "animation": "none"}  # a second word restarts the flash
+    phone.clock.run_for(900)
     expect(found).to_have_attribute("data-flash", "b")
-    assert phone.evaluate("getComputedStyle(document.querySelector('.found-flash')).animationName") == "none"
-    expect(found).not_to_have_attribute("data-flash", re.compile(".*"))  # it clears after about a second
+    phone.clock.run_for(200)  # it clears after a second
+    assert flash_log(phone, 3)[2]["flash"] is None
+    expect(found).not_to_have_attribute("data-flash", re.compile(".*"))
 
 
 # --- P6: game screen ---

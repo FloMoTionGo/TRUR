@@ -1,6 +1,7 @@
 """The player cookie, nickname rules and the JSON/Origin check (T11, T16; TS step 4 "Players", S2, S8)."""
 
 import hashlib
+import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -9,7 +10,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.conftest import FIXTURES, ORIGIN, ROOT, db_snapshot
+from tests.conftest import FIXTURES, ORIGIN, ROOT, FakeClock, db_snapshot, make_client
+from trur import auth
 from trur.auth import COOKIE, COOKIE_MAX_AGE, check_nickname, fold_nickname, load_blocklist
 from trur.errors import ApiError
 
@@ -195,3 +197,156 @@ def test_non_json_is_415(client: TestClient, db_path: Path, content_type: str | 
 def test_json_with_charset_is_accepted(client: TestClient) -> None:
     r = client.post(USERS, content=b'{"nickname": "Alice"}', headers={"Content-Type": "application/json; charset=utf-8"})
     assert r.status_code == 201
+
+
+# --- the recovery code (todo B1) ---
+
+RECOVERY = "/api/users/me/recovery"
+RECOVER = "/api/users/recover"
+CODE = re.compile(r"([bdfghjklmnprstvz][aeiou]){2}(-([bdfghjklmnprstvz][aeiou]){2}){3}")
+FAILED = (403, {"error": {"code": "recovery_failed", "message": "That nickname and code don't match."}})
+
+
+def new_code(c: TestClient) -> str:
+    r = c.post(RECOVERY, json={})
+    assert r.status_code == 200 and set(r.json()) == {"code"}, r.text
+    return r.json()["code"]
+
+
+def answer(r) -> tuple[int, dict]:
+    return r.status_code, r.json()
+
+
+def test_a_recovery_code_is_four_made_up_words_and_only_its_hash_is_stored(player: Callable[[str], TestClient], db_path: Path) -> None:
+    alice = player("Alice")
+    code = new_code(alice)
+    assert CODE.fullmatch(code)
+    conn = sqlite3.connect(db_path)
+    salt, stored = conn.execute("SELECT recovery_salt, recovery_hash FROM users").fetchone()
+    conn.close()
+    assert len(bytes.fromhex(salt)) == 16 and len(bytes.fromhex(stored)) == 32
+    assert stored == hashlib.scrypt(code.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1, dklen=32).hex()
+    raw = b"".join(p.read_bytes() for p in db_path.parent.glob("trur.db*"))
+    assert code.encode() not in raw  # the database never holds the code itself
+
+
+def test_a_code_needs_a_player(client: TestClient) -> None:
+    r = client.post(RECOVERY, json={})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "no_player"
+
+
+def test_recovering_signs_a_new_browser_in_as_the_same_player(
+        player: Callable[[str], TestClient], client: TestClient, db_path: Path) -> None:
+    alice = player("Alice")
+    game = alice.post("/api/games", json={"mode": "free"}).json()
+    code = new_code(alice)
+
+    r = client.post(RECOVER, json={"nickname": "Alice", "code": code})
+    assert r.status_code == 200 and r.json() == {"nickname": "Alice"}
+    cookie = r.headers["set-cookie"].lower()
+    assert all(part in cookie for part in ("httponly", "secure", "samesite=lax", "path=/", f"max-age={COOKIE_MAX_AGE}"))
+    token = client.cookies[COOKIE]
+    assert len(token) == 43 and token != alice.cookies[COOKIE]  # a token of its own
+    assert client.get(ME).json() == {"nickname": "Alice"}
+    assert client.get("/api/games/current?mode=free").json()["game"]["game_id"] == game["game_id"]  # the same player's game
+    assert alice.get(ME).status_code == 200  # the first browser stays signed in
+
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+    assert conn.execute("SELECT token_hash FROM user_tokens").fetchall() == [(hashlib.sha256(token.encode()).hexdigest(),)]
+    conn.close()
+    raw = b"".join(p.read_bytes() for p in db_path.parent.glob("trur.db*"))
+    assert token.encode() not in raw
+
+
+def spaced(code: str) -> str:
+    return code.replace("-", " ")
+
+
+def marked(code: str) -> str:
+    return "  " + code.replace("-", "_") + ". "
+
+
+@pytest.mark.parametrize(("nickname", "shape"), [
+    ("alice", str.upper),  # any case
+    ("Alice", spaced),     # spaces between the words
+    ("A1ice", marked),     # a look-alike of the player's own nickname, and stray marks
+])
+def test_recovering_forgives_how_the_code_is_typed(
+        player: Callable[[str], TestClient], client: TestClient, nickname: str, shape: Callable[[str], str]) -> None:
+    code = new_code(player("Alice"))
+    r = client.post(RECOVER, json={"nickname": nickname, "code": shape(code)})
+    assert r.status_code == 200 and r.json() == {"nickname": "Alice"}
+
+
+def test_unknown_nickname_no_code_and_wrong_code_answer_the_same(
+        player: Callable[[str], TestClient], client: TestClient, db_path: Path) -> None:
+    code = new_code(player("Alice"))
+    player("Bob")  # a player without a code
+    wrong = "-".join(reversed(code.split("-")))
+    before = db_snapshot(db_path)
+    tries = [("Nobody", code), ("Bob", code), ("Alice", wrong), ("Alice", ""), ("Alice", code[:-1]), ("Alice", code + "-bada")]
+    for nickname, attempt in tries:
+        r = client.post(RECOVER, json={"nickname": nickname, "code": attempt})
+        assert answer(r) == FAILED, (nickname, attempt)
+        assert "set-cookie" not in r.headers
+    assert db_snapshot(db_path) == before and client.get(ME).status_code == 401
+
+
+def test_a_new_code_replaces_the_old_one(player: Callable[[str], TestClient], app: FastAPI) -> None:
+    alice = player("Alice")
+    old, new = new_code(alice), new_code(alice)
+    assert old != new
+    with make_client(app) as first, make_client(app) as second:
+        assert answer(first.post(RECOVER, json={"nickname": "Alice", "code": old})) == FAILED
+        assert second.post(RECOVER, json={"nickname": "Alice", "code": new}).status_code == 200
+        assert second.post(RECOVERY, json={}).status_code == 200  # a recovered browser can make the next code
+
+
+def test_a_code_works_again_until_it_is_replaced(player: Callable[[str], TestClient], app: FastAPI) -> None:
+    code = new_code(player("Alice"))
+    for _ in range(2):  # a second and a third device
+        with make_client(app) as browser:
+            assert browser.post(RECOVER, json={"nickname": "Alice", "code": code}).status_code == 200
+
+
+def test_only_the_newest_recovered_browsers_stay_signed_in(
+        player: Callable[[str], TestClient], app: FastAPI, monkeypatch: pytest.MonkeyPatch, clock: FakeClock) -> None:
+    monkeypatch.setattr(auth, "MAX_TOKENS", 2)
+    alice = player("Alice")
+    code = new_code(alice)
+    browsers = [make_client(app) for _ in range(3)]
+    try:
+        for browser in browsers:
+            clock.advance(60)
+            assert browser.post(RECOVER, json={"nickname": "Alice", "code": code}).status_code == 200
+        assert [b.get(ME).status_code for b in browsers] == [401, 200, 200]
+        assert alice.get(ME).status_code == 200  # the browser that registered is never dropped
+    finally:
+        for browser in browsers:
+            browser.close()
+
+
+def test_recovery_bodies_are_strict(client: TestClient) -> None:
+    for body in ({"nickname": "Alice"}, {"code": "x"}, {"nickname": "Alice", "code": "x", "user_id": "u"},
+                 {"nickname": "A" * 65, "code": "x"}, {"nickname": "Alice", "code": "x" * 129}, {"nickname": 1, "code": "x"}):
+        assert client.post(RECOVER, json=body).status_code == 422, body
+
+
+def test_a_made_up_word_never_lands_on_a_blocked_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    letters = iter("dago" + "lodi" + "banu" + "kefa" + "tumo")
+    monkeypatch.setattr(auth.secrets, "choice", lambda _: next(letters))
+    assert auth.new_recovery_code(frozenset({"dago"})) == "lodi-banu-kefa-tumo"
+
+
+def test_deleting_a_player_removes_their_recovered_browsers(
+        player: Callable[[str], TestClient], client: TestClient, db_path: Path) -> None:
+    code = new_code(player("Alice"))
+    assert client.post(RECOVER, json={"nickname": "Alice", "code": code}).status_code == 200
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = ON")
+    with conn:
+        conn.execute("DELETE FROM users")
+    assert conn.execute("SELECT COUNT(*) FROM user_tokens").fetchone()[0] == 0
+    conn.close()
+    assert client.get(ME).status_code == 401

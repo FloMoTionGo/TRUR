@@ -584,3 +584,238 @@ Then update the docs:
 - [ ] TS P17.1–P17.4 pass: the manifest is served as `application/manifest+json` with the S12 headers, the icon sizes are read from the PNG headers, and the S11 route inventory is unchanged
 - [ ] The static test for no inline script or style passes
 **Dependencies:** checkpoint J, and the R6 decision · **Files:** web/manifest.webmanifest, web/img/*.png, web/index.html, tests/test_static.py · **Scope:** S
+
+---
+
+## Phase 10: Coming back tomorrow (proposal, 2026-11-28; nothing here is decided)
+
+What keeps players in other daily word games (Wordle, Spelling Bee, Connections), matched to what TRUR already has: a daily challenge, monthly boards, past answers and a nickname cookie. The tasks are in priority order. Ids say the area (L long-term motivation, U frontend, B backend) and stay fixed if the order changes.
+
+**Facts this plan rests on (checked in the code, 2026-11-28):**
+- `games` keeps `daily_date`, `score`, `won` and `ended_at` for every game, and `submissions` keeps every word. Only `events` is purged after 90 days (`db.purge_events`). So streaks, statistics and word rarity need **no new table**.
+- Every game payload already carries `total_words`, so progress inside a grid can be shown without revealing answers.
+- Static files come from a plain `StaticFiles` mount with no `Cache-Control` header.
+- A new route has to be added to the S11 route inventory test.
+
+| Priority | Tasks | Why this order |
+| --- | --- | --- |
+| **1 Unblock** | B3, T31 | CI is red on every push; two decisions shape everything after |
+| **2 The return loop** | B2, L1, L4, L2, U1 | a reason to come back tomorrow, a way to tell others, and a first game that makes sense |
+| **3 Depth in one session** | L3, U3, U2 | goals and feedback between the first word and the last |
+| **4 Protect and compare** | B1, L5 | worth building once streaks exist and players have data to lose |
+| **5 Later** | U5, L6, U4, B4, B5, L7 | useful, but none of them changes whether a player returns |
+
+### Priority 1: Unblock
+
+### B3: Dependency audit is red
+**Description:** The CI audit step (`pip-audit -r requirements.txt`) fails on `opentelemetry-api` 1.45.1 (CVE-2026-126360, fixed in 1.45.2), so every push shows a failed `test` job although all 826 tests pass. The package is a transitive pin in both lock files. Recompile the hashed locks from `requirements.in` and `requirements-dev.in` with only that package raised, then check the diff touches nothing else.
+**Acceptance criteria:**
+- [x] `pip-audit -r requirements.txt` is clean, locally and in CI
+- [x] `pip install --require-hashes -r requirements-dev.txt` works in a fresh venv
+- [x] The lock diff changes only `opentelemetry-api` and what it forces
+
+**Dependencies:** none · **Files:** requirements.txt, requirements-dev.txt · **Scope:** S
+
+### T31: Decide the phase 10 scope (manual, with the owner)
+**Description:** Mark every task below build, later or drop. Two decisions come first, because L1, L4, L2 and B1 depend on them:
+- **What keeps a streak alive.** Options: (a) a daily game started, (b) at least one word found, (c) a win, meaning a word of 10 or more letters. Recommendation: (b) for the streak, with wins counted separately. A win-only streak would break on hard pairs through no fault of the player; (a) rewards opening the page.
+- **Whether a streak must survive a lost cookie.** Options: a recovery code (B1), or accept the loss and say so in the privacy text. Recommendation: ship L1 first and add B1 in priority 4.
+
+**Acceptance criteria:**
+- [x] Both decisions are made as recommended and written into docs/plan.md (2026-11-28)
+- [ ] Every task below is marked build, later or drop
+
+**Dependencies:** none · **Files:** tasks/todo.md, docs/plan.md · **Scope:** S
+
+### Priority 2: The return loop
+
+### B2: Statistics queries (no new table)
+**Description:** A `trur/stats.py` module with one function that reads a player's daily history from `games` and `submissions`: dailies played, dailies won, current streak, best streak, best daily score, longest word, and the last 30 days as a played/won list. The streak walks `daily_date` backwards from today; a day still in play today doesn't break it. No index was needed: the query plan uses the existing UNIQUE (user_id, daily_date) index, and a test pins that.
+**Acceptance criteria:**
+- [x] Unit tests on the FakeClock: games at 23:59 and 00:01 UTC are two days; a skipped day resets the current streak and keeps the best; today not yet played leaves yesterday's streak standing
+- [x] The streak rule is T31's, in one named function
+- [x] Rows older than the 90-day event purge still count (test with a purge in between)
+- [x] Hidden and flagged are handled on purpose: a flagged game still counts as played, won and for the streak (it is the player's own record), but its score and words stay out of the best score and the longest word, as on the boards; a hidden player sees their own numbers
+
+**Dependencies:** T31 · **Files:** trur/stats.py, tests/test_stats.py, docs/architecture.md · **Scope:** M
+
+### L1: Daily streak and personal statistics
+**Why it works elsewhere:** the streak is Wordle's main reason to open the game on a dull day; its statistics screen turns single games into a record worth protecting.
+**Description:** `GET /api/users/me/stats` returns B2's numbers for the cookie's player. A statistics panel shows them: four numbers in a row (played, win rate, current streak, best streak), then the last 30 days as a strip of blocks. It appears on the daily game-over screen and as a "You" tab in the leaderboards. The leaderboards button in the header shows the current streak as a small badge once it is 2 or more.
+
+Built differently from the first draft, which asked for a header button of its own: the phone header has no room for one without losing the wordmark below 440 px (see "Where the statistics open" in docs/plan.md). The owner hasn't confirmed this yet. Also changed on the way: the game-over lists stack on phones, because the record block didn't fit beside "Your words".
+**Acceptance criteria:**
+- [x] The route is in the S11 inventory and returns only the caller's own data; without a cookie it answers as `/api/users/me` does
+- [x] An E2E flow: finish a daily, see the streak go from 0 to 1
+- [x] The panel fits a 320 px phone without sideways scrolling, and the desktop baseline is updated in the same commit (Windows here; the Linux one comes from CI in the next commit)
+- [x] The streak number has a text label for screen readers: the badge is hidden from them and the button's label says "…, 4 days in a row"
+
+**Dependencies:** B2 · **Files:** trur/api.py, web/index.html, web/js/{stats,boards,game,api}.js, web/css/app.css, tests/test_stats.py, tests/e2e/{conftest,screens,test_flows,test_mobile}.py, baselines · **Scope:** M
+
+### L4: Next daily countdown and "see you tomorrow"
+**Description:** The daily game-over screen ends in a dead end today. Add the time until the next daily ("New daily in 5 h 12 min"), counted to midnight UTC and corrected by the server's time, so a wrong device clock doesn't mislead. Under it, the streak from L1 ("3 days in a row"). When the countdown reaches zero the button becomes "Play today's daily".
+
+The server's time comes as `server_time` in the statistics response, which this screen loads anyway, not from the `Date` response header as first planned: that header is written by uvicorn from the system clock, so the tests' FakeClock couldn't reach it, and the app's own clock is the one that decides which day it is. On phones the countdown has a row of its own above the two buttons.
+**Acceptance criteria:**
+- [x] With the device clock two hours off, the countdown is still right (E2E with a shifted page clock, two hours fast and two hours slow)
+- [x] The text updates once a minute, not every second, and isn't announced to screen readers on each update (it sits in no live region; a test counts the writes)
+
+**Dependencies:** L1 for the streak line · **Files:** web/js/game.js, web/index.html, web/css/app.css, tests/e2e/test_flows.py · **Scope:** S
+
+### L2: Share a result without spoilers
+**Why it works elsewhere:** Wordle spread through its shareable grid, which shows how the game went and gives nothing away.
+**Description:** A Share button on the daily game-over screen. The text is built in the browser from data the page already has. Example:
+
+    TRUR daily · 28 Nov
+    42 points · 7 of 23 words · longest 10 letters
+    ▮▮ ▮▮ ▮▮▮ ▮▮▮ ▮▮▮ ▮▮▮▮ ▮▮▮▮▮
+    trur.fly.dev
+
+One block per tile, one group per found word, shortest first. `navigator.share` on touch devices that have it, the clipboard otherwise, with a toast saying "Copied". No word, no letter and no source word appears in the text.
+
+Built with two small changes: the date line carries the weekday ("Sun 11 Oct", as everywhere else in the app), and desktop browsers always copy, even where they have a share dialog, because a paste is what a desktop player wants.
+**Acceptance criteria:**
+- [x] A test builds the text for the fixture daily and checks no answer word and no source word is in it
+- [x] Works under the current CSP with no new dependency (the browser flows fail on any console error, CSP reports included)
+- [x] The button has a 44 px target on phones (checked down to 320 px)
+
+**Dependencies:** T31 · **Files:** web/js/share.js, web/js/game.js, web/index.html, web/css/app.css, tests/e2e/test_flows.py · **Scope:** S
+
+### U1: First-visit "How to play"
+**Description:** The rule a newcomer has to get is that a tile is its column letter plus its row letter, and a word is a chain of tiles. Three steps, each one picture and one sentence, using the logo's own example (T U across, R R down, tiles TR and UR): (1) how a tile gets its two letters, (2) pick tiles in order to spell a word, (3) longer words score more: tiles squared, and three wrong tries end the game. Shown once after the nickname screen, remembered in `localStorage`, and reachable from a "?" button in the game's action area, left of End.
+
+The "?" is not in the header as first planned: the phone header has no room for another button (see "Where 'How to play' opens" in docs/plan.md; the owner hasn't confirmed this yet). A last line under the three steps says how the daily is won.
+**Acceptance criteria:**
+- [x] It is a `<dialog>` like the found sheet: focus is trapped, Escape closes it, focus returns to the button
+- [x] The pictures are the real tile styles, not images, so both themes work (the nickname screen's logo grid at a smaller size)
+- [x] A returning player never sees it unasked: only the nickname flow opens it, so clearing `localStorage` doesn't bring it back
+
+**Dependencies:** none · **Files:** web/index.html, web/js/help.js, web/js/main.js, web/css/app.css, tests/e2e/test_flows.py, baselines · **Scope:** M
+
+### Priority 3: Depth in one session
+
+### L3: Ranks inside one grid
+**Why it works elsewhere:** Spelling Bee's ladder (Beginner … Genius) gives every session a next goal long before the player has found everything.
+**Description:** Five named ranks at fixed shares of the grid's total points (for example 5, 15, 30, 50 and 70 %; the names and shares are for the owner). The server sends the rank thresholds in points with the game, so the answers stay hidden. The found panel shows the current rank and a bar to the next one; reaching a rank lights up the rank block for a moment, and on phones the Found button's flash names it ("+9 · Builder"). The game-over line names the rank reached. Free play and daily; not multiplayer.
+
+Built with a first proposal for the names and shares: Apprentice, Builder, Crafter, Architect, Master at 5, 15, 30, 50 and 70 % (`games.RANKS`; see "Ranks inside one grid" in docs/plan.md). The owner hasn't confirmed them. The banner became a highlight, not a popup: with the first rank at 5 % almost every first word reaches it, and a popup would cover the action area on phones each time.
+**Acceptance criteria:**
+- [x] The thresholds are computed once at game creation and stored or derived from stored values, so a dictionary change can't shift them mid-game (as `total_words` is handled): `games.total_points`, migration 3; older games have none and show no ranks
+- [x] A rank change is announced once in `#sr-status`, in the same sentence as the word that reached it
+- [x] The bar has a text equivalent ("Rank 2 of 5, 6 points to the next")
+
+**Dependencies:** T31 · **Files:** trur/games.py, trur/api.py, trur/db.py (if stored), web/js/game.js, web/index.html, web/css/app.css, tests/test_games.py, baselines · **Scope:** M
+
+### U3: Selected tiles readable without colour
+**Description:** Since the Toy Blocks restyle a selected tile and the source letters share one orange and differ only in shape. Show the pick order as a small number in the corner of each selected tile (the Newsprint mock had this). It also helps to follow long words. On tiles under 36 px the number is left out, as the multiplayer value labels are.
+
+Built for the solo game's grid; the multiplayer grid keeps its corner for the value labels. The number is drawn by CSS from `data-order`, with empty alt text.
+**Acceptance criteria:**
+- [x] The number is decoration: the tile's accessible name stays its two letters, with the order in the pressed tile's description ("pick 2 of 3", `aria-description`)
+- [x] The desktop baseline needed no update: it measures elements, and the number is a pseudo-element. Two browser tests check the drawn number in its place (shown, renumbered when a tile is taken back, left out on small tiles)
+
+**Dependencies:** none · **Files:** web/js/game.js, web/js/grid.js, web/css/app.css, baselines · **Scope:** S
+
+### U2: Feedback when a word lands
+**Description:** An accepted word's tiles pop once in pick order (about 300 ms in all), and the score counts up to its new value. A rank (L3) or a daily win gets one short burst of small blocks from the banner. On phones a 10 ms vibration on accept and a longer one on reject, where `navigator.vibrate` exists. All motion is off under reduced motion. No sound.
+
+Built in `web/js/effects.js`. A daily win throws its blocks from the won banner; a rank from the rank block, or from the Found button on phones, where the rank lives in the sheet. A word that brings both gets one burst, the win's. Under reduced motion the vibration is off too. On phones only the drawn tile pops, never the button, so its hit area stays put.
+**Acceptance criteria:**
+- [x] Under `prefers-reduced-motion` nothing moves, checked as the rejected shake is today (no pop, no blocks, the score is set once, no vibration)
+- [x] The animation never delays the next tap: tiles are selectable while it runs (a test picks a popping tile, with mouse and by touch)
+
+**Dependencies:** none (the rank burst needs L3) · **Files:** web/js/game.js, web/css/app.css, tests/e2e/test_mobile.py · **Scope:** S
+
+### Priority 4: Protect and compare
+
+### B1: Keep a player across devices and lost cookies
+**Description:** Per T31. The smallest version is a recovery code: the statistics panel offers "Save my player", which shows a code of four short words once. Entering it on the nickname screen of another browser sets that browser's cookie to the same player. Stored hashed, like the token. A new code replaces the old one.
+
+Built with these choices, none confirmed by the owner yet (see "Recovery code" in docs/plan.md):
+- The four words are made up ("lodi-banu-kefa-tumo"), so no word list is needed.
+- Recovering takes the nickname and the code. That lets the code be stored salted and slow-hashed (scrypt); a plain SHA-256 of a code this short could be searched in a leaked database.
+- "Save my player" is on the leaderboards' "You" tab, where the statistics are.
+- Recovering gives the browser a token of its own (table `user_tokens`, migration 4), so other devices stay signed in. A code keeps working until a new one replaces it.
+- A browser that already has a player is refused before the code is read.
+**Acceptance criteria:**
+- [x] `POST /api/users/recover` is rate-limited per IP (5 tries an hour, and 10 an hour per nickname across IPs), answers the same for a wrong and an unknown code, and is in the S11 inventory
+- [x] The security tests cover guessing, reuse after replacement, and a code entered while already signed in as another player
+- [x] The privacy text on the nickname screen says what the code does
+
+**Dependencies:** T31, L1 · **Files:** trur/auth.py, trur/api.py, trur/db.py (migration), web/index.html, web/js/main.js, web/js/stats.js, tests/test_auth.py, tests/test_security.py · **Scope:** M
+
+### L5: How rare was each word
+**Why it works elsewhere:** post-game comparison ("only 4 % found this") gives a reason to look at yesterday's answers and to hunt odd words today.
+**Description:** `GET /api/daily/{day}/answers` gains a share per word: the part of that day's players who found it, from `submissions`. Past answers shows it as a small bar per word, and the statistics panel gains "rarest word you found". Only for closed days, and only when the day had at least a set number of players (in config), so a share never points at one person.
+
+Built with a threshold of 5 players (`RARITY_MIN_PLAYERS`), a first value for the owner to set. "Rarest word you found" looks at the 30 days the statistics panel shows. The cache lives in memory, so a game flagged or a player hidden after the first read shows after the next restart. On the way, past answers got two columns on phones: four didn't leave room for a word, let alone its bar.
+**Acceptance criteria:**
+- [x] Below the player threshold no share is sent at all (neither `players` nor any `share`)
+- [x] Hidden and flagged players are left out, as on the boards; so are players who found no word
+- [x] The query runs once per day and is cached, checked by a test that counts queries
+
+**Dependencies:** L1 · **Files:** trur/daily.py, trur/api.py, trur/config.py, web/js/game.js, web/css/app.css, tests/test_daily.py · **Scope:** M
+
+### Priority 5: Later
+
+### U5: Design pass for the multiplayer screens
+**Description:** Lobby, match, vote and results took the Toy Blocks look by rule and have had no design pass of their own (open since M6). First add them to the shots helper and to the desktop baseline states, then review them on the Claude Design canvas with the owner and apply the result.
+
+Step one is done (2026-11-29): the test fake answers the match routes from a MatchView, so `lobby-queue`, `lobby-found`, `match`, `vote` and `results` are states like the solo screens, in the shots helper and in both desktop baselines. The review with the owner is open. What the first look showed, to bring to it:
+- Match, desktop: the hint in the word well is cut to "Click tiles"; the Showcase word button takes its room.
+- Match: the value labels ("75%") sit on the tile's lower edge and stick out of it on phones.
+- Match, phones: Submit drops to a row of its own under Showcase word and Clear.
+- Vote: three word buttons and three slots at the top, then an empty screen.
+- Results: the fourth player is cut at the fold with nothing to say the list scrolls.
+**Acceptance criteria:**
+- [x] `scripts.mobile_shots --list` shows the five multiplayer screens
+- [ ] The approved artboards are linked in docs/multiplayer.md
+
+**Dependencies:** none · **Files:** tests/e2e/screens.py, scripts/mobile_shots.py, web/css/app.css, docs/multiplayer.md, baselines · **Scope:** M
+
+### L6: Daily archive
+**Description:** Past answers gets a "Play this day" button, shown before the answers are. An archive game is a new mode that never reaches a board, a streak or the rarity shares.
+
+Built as mode `archive` in the API and as a daily game with `archive = 1` in the database (migration 5): a new value in the `mode` checks would have meant rebuilding `games` and `submissions`. Rules chosen on the way, for the owner to confirm (docs/plan.md, "Daily archive"): a day played live can't be replayed; a replayed day can't be replayed again; one archive game at a time; it closes at midnight UTC of the day it was started. A reload opens the free game, and Past answers leads back to the open archive game.
+**Acceptance criteria:**
+- [x] The API tests show an archive game can't change `rankings` or B2's numbers (nor a board, nor the day's rarity shares)
+- [x] Opening the answers for a day ends any archive game on it (the reader's own; the page then shows the game over)
+
+**Dependencies:** T31 · **Files:** trur/games.py, trur/api.py, trur/db.py (migration for the mode check), web/js/game.js, tests/test_games.py · **Scope:** M
+
+### U4: Typing on desktop
+**Description:** Typing two letters selects the matching tile (the first unused one when a pair exists twice), Backspace removes the last tile, Enter submits, Escape clears. Off while a text field has focus.
+
+Built for the solo game. A typed first letter shows in the word well as "G…" until the second comes. Two letters that match no free tile are dropped. Keys with Ctrl, Alt or the Windows/Command key are left to the browser, and Enter on a focused button or tile presses it, as before; typing a tile takes the focus off a tile clicked earlier, so Enter then submits.
+**Acceptance criteria:**
+- [x] No global shortcut fires while the nickname field or a dialog has focus (nor on another screen)
+- [x] An E2E flow spells GEAR by typing
+
+**Dependencies:** none · **Files:** web/js/game.js, tests/e2e/test_flows.py · **Scope:** S
+
+### B4: The whole suite in one process
+**Description:** `pytest -m "not smoke"` in one process fails eight tests in test_daily, test_games and test_lobby with "asyncio.run() cannot be called from a running event loop" once the browser tests have run first. Each file passes alone, and CI runs the groups in separate jobs, so only local full runs are hit. First check whether `main` before the restyle shows it too.
+
+Cause: Playwright's sync API keeps an event loop running in the main thread for as long as its session-wide browser fixtures live, and `asyncio.run()` refuses to start under a running loop. The restyle had nothing to do with it; one browser test followed by tests/test_games.py is enough to show it (15 failures). Fixed in the tests: `tests.conftest.run_async` runs `asyncio.run()` in a thread of its own, and the nine calls use it.
+**Acceptance criteria:**
+- [x] One local `pytest -m "not smoke"` run is green, or the README says to run the two groups separately and why
+
+**Dependencies:** none · **Files:** tests/conftest.py or README.md · **Scope:** S
+
+### B5: Caching for the static files
+**Description:** The static mount sends no `Cache-Control`, so browsers decide for themselves how long to keep the stylesheet and scripts. Measure a repeat visit first. If files are refetched or served stale after a deploy, add a version to the asset URLs in index.html and a long lifetime for versioned files and the font.
+
+Measured: no `Cache-Control`, an `ETag` on every file, a 304 on revalidation. So a browser guessed the lifetime, and a stale script against a new page was possible after a deploy. Decided against versioned URLs, which would need a build step for the scripts' imports of each other: the page, scripts, stylesheet and images now say `no-cache` (revalidated on every load, a 304 while unchanged), and the font is kept for a year.
+**Acceptance criteria:**
+- [x] A note in docs/architecture.md says what was measured and what was decided
+
+**Dependencies:** none · **Files:** trur/app.py, web/index.html, docs/architecture.md, tests/test_static.py · **Scope:** S
+
+### L7: Friends board
+**Why it works elsewhere:** small private groups compare results far longer than strangers on a global board.
+**Description:** A board for a group joined by a short code, showing today's daily and the month. No accounts: the code is the membership, and a player can leave. The largest item here, and the only one that adds a new kind of data.
+**Acceptance criteria:**
+- [ ] To be written after T31, if it is marked build
+
+**Dependencies:** T31, B1 · **Files:** to be planned · **Scope:** L
+

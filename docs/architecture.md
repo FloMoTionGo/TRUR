@@ -41,6 +41,7 @@ TRUR/
 │  ├─ match.py             multiplayer rules engine: tile %, points, locks, duplicates, time window, showcase words, vote and bonus (stdlib only)
 │  ├─ lobby.py             multiplayer queue, matches, Hub (SSE fan-out), tick()/run() (stdlib + asyncio)
 │  ├─ rankings.py          ranking recompute + board queries
+│  ├─ stats.py             a player's own daily record: streaks, played, won (read-only)
 │  ├─ security.py          body cap, security headers, JSON/Origin check, RateLimiter, client IP
 │  ├─ api.py               routes, Pydantic models, dependencies, exception handlers
 │  └─ app.py               create_app() factory, lifespan, middleware, static mount of web/
@@ -52,7 +53,12 @@ TRUR/
 │  ├─ js/game.js           selection/undo/clear, submit, reject animation (textContent only)
 │  ├─ js/grid.js           grid render + sizing (fixed on desktop, measured on phones), shared with match.js (mobile.md §5)
 │  ├─ js/sheet.js          <dialog> bottom sheet for phones: found list, End confirm (mobile.md §6.3–6.4)
-│  ├─ js/boards.js         monthly + daily boards, past answers view
+│  ├─ js/boards.js         monthly + daily boards with the "You" tab, past answers view
+│  ├─ js/effects.js        feedback when a word lands: tile pop, score count-up, block burst, phone buzz; all off under reduced motion
+│  ├─ js/help.js           "How to play" <dialog>: once after the nickname screen, and from the "?" in the action area
+│  ├─ js/recovery.js       the recovery code: "Save my player" on the You tab, the recovery form on the nickname screen
+│  ├─ js/share.js          a daily result as text without spoilers; share sheet on touch, clipboard elsewhere
+│  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge
 │  ├─ js/events.js         batches tile events (≤50, ≥1 s apart)
 │  ├─ js/match.js          multiplayer: queue, countdown, match, showcase word, vote, results, results link
 │  ├─ js/stream.js         EventSource wrapper for /api/match/stream
@@ -283,6 +289,10 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 - Words are UPPERCASE in responses.
 - Game, user, event and answers endpoints identify the player by the cookie. Rankings, answers and healthz need no cookie.
 
+**Caching for the static files (todo B5, measured 2026-11-29):** the static mount sent no `Cache-Control`; every file had an `ETag` and a `Last-Modified`, and a request with `If-None-Match` got a 304. Without `Cache-Control` a browser guesses a lifetime from `Last-Modified` (commonly a tenth of the file's age), so after a deploy a returning player could run an old script or stylesheet against the new page for hours. Decided: the page, scripts, stylesheet and images are sent with `Cache-Control: no-cache`, so each load revalidates them and gets a 304 without a body while nothing changed (16 small requests, about 167 kB saved each time); the font is sent with `public, max-age=31536000, immutable`, because it never changes under its name. A new font file needs a new name. Asset URLs carry no version: the scripts import each other by plain paths, and versioning them would need a build step. The header is set in `security.SecurityHeaders` for 200 and 304 answers outside `/api/`.
+
+**Recovery code (S2, todo B1):** four made-up words such as `lodi-banu-kefa-tumo`, about 2^50 codes. That is out of reach through the rate-limited route but too few to store as a plain SHA-256, so the code is stored as scrypt (n = 2^14, r = 8, p = 1) with a salt per player, and recovering takes the nickname too, which names the row to check. A try for an unknown nickname costs the same scrypt. A player keeps at most 10 recovered browsers; the oldest token goes first.
+
 **Cookie (S2):** `trur_token=<43 chars>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000` (400 days).
 
 **Error envelope.** Every non-2xx response has this shape, including validation errors and 500s:
@@ -319,7 +329,9 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
  "tries_left":0-3,"total_words":23,
  "found":[{"word":"GEAR","points":4}],           // submission order
  "found_count":1,"score":4,"won":false,          // won only ever true in daily
- "game_over":false,"missed_words":null}          // [str] only for free play once game_over
+ "game_over":false,"missed_words":null,          // [str] only for free play once game_over
+ "ranks":[{"name":"Apprentice","points":3}]}     // lowest first: the score that reaches each rank, from the stored
+                                                 // total_points (games.rank_thresholds); null for games from before ranks
 // SubmitResult: the plan's sketch fields + score, total_words
 {"status":"accepted|duplicate|rejected","word":"GEAR","points":4,  // points 0 unless accepted
  "score":8,"tries_left":3,"found_count":2,"total_words":23,"won":false,
@@ -328,6 +340,7 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 {"date":"2026-10-10","word1":"…","word2":"…","total_words":23,
  "words":[{"word":"NEARER","points":9}],          // points desc, then A–Z
  "found":["GEAR"]|null}                           // caller's own finds that day, if any
+// with enough players that day, also "players":12 and "share":0-100 in every word (todo L5)
 // Event (discriminated on "type"; extra fields forbidden)
 {"type":"tile_clicked","game_id":"uuid","row":0-9,"col":0-9,"selected":true,"client_ms":0}
 {"type":"selection_cleared","game_id":"uuid","client_ms":0}
@@ -341,11 +354,15 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 | --- | --- | --- | --- |
 | `POST /api/users` | `{"nickname": str}`, matching `^[A-Za-z0-9_-][A-Za-z0-9 _-]{1,14}[A-Za-z0-9_-]$` with no double spaces | 201 `{"nickname"}` + Set-Cookie | 409 `already_registered` (a valid cookie was sent), 409 `nickname_taken` (the folded key collides), 422 `invalid_nickname` / `nickname_not_allowed`, 429 (5 per hour per IP) |
 | `GET /api/users/me` | – | 200 `{"nickname"}` | 401: the frontend shows the nickname prompt |
-| `POST /api/games` | `{"mode":"free"\|"daily"}` | 201 GameState for a new game; 200 with the existing GameState if a daily game for today already exists, open or over | 401; 429 `limit_reached` for the 21st free game today, which leaves the open game untouched; 429 at 30 calls per hour per player; 503 `no_pair_available` |
+| `POST /api/users/me/recovery` | `{}` | 200 `{"code"}`: a new recovery code of four made-up words, shown this once; it replaces the old one. Only `scrypt(code, salt)` is stored | 401; 429 (5 per hour per player) |
+| `POST /api/users/recover` | `{"nickname": str, "code": str}` | 200 `{"nickname"}` + Set-Cookie: this browser gets a token of its own for that player (table `user_tokens`), and the player's other browsers stay signed in | 409 `already_registered` (a valid cookie was sent; the code isn't looked at); 403 `recovery_failed`, the same for an unknown nickname, a player without a code and a wrong code; 429 (5 tries per hour per IP, 10 per hour per nickname, right or wrong) |
+| `GET /api/users/me/stats` | – | 200 `{"played","won","current_streak","best_streak","best_score","longest_word","days":[{"date","played","won"}],"server_time"}`: the caller's own daily record (`stats.py`); `days` is the last 30 UTC days, today last. `server_time` is the app clock's UTC timestamp, which the page uses to count down to the next daily. `rarest` is `{"word","share","date"}` or null: the rarest word the caller found in a closed daily of those 30 days that had enough players | 401 |
+| `POST /api/games` | `{"mode":"free"\|"daily"}`, or `{"mode":"archive","date":"YYYY-MM-DD"}` to replay a past day | 201 GameState for a new game; 200 with the existing GameState if a daily game for today already exists, open or over, or if the archive game for that date is still open. Archive: 403 `day_not_over`, 404 without a pair, 409 `already_played` when the player has a game on that date | 401; 429 `limit_reached` for the 21st free game today, which leaves the open game untouched; 429 at 30 calls per hour per player; 503 `no_pair_available` |
 | `GET /api/games/current?mode=` | `mode` required | 200 `{"game": GameState \| null}`. Only open games are returned; games from a past day are closed first | 401 |
 | `POST /api/games/{id}/submit` | `{"tiles":[[row,col],…]}`: 2–50 integer pairs, each 0–9, no repeats | 200 SubmitResult. A duplicate returns `status:"duplicate"`, stores no row and costs no try | 401; 404 (unknown, malformed or someone else's game); 409 `game_over`; 409 `day_closed` (no try used, game closed); 422 `invalid_tiles` (off this grid or more than `max_tiles`); 429 if under 1 s since the last submit in this game (no try used) |
 | `POST /api/games/{id}/end` | `{}` | 200 GameState with `game_over:true`; `missed_words` only in free play | 401, 404, 409 `game_over`, 409 `day_closed` |
-| `GET /api/daily/{date}/answers` | ISO date in the path | 200 Answers | 403 `day_not_over` for today or later, whether or not a pair exists; 404 if no pair is stored; 422 |
+| `GET /api/daily/{date}` | ISO date in the path | 200 `{"date","word1","word2","total_words","game"}` and no answer. `game` is the caller's game on that day: `"daily"`, `"archive"` (replayed, over), `"open"` (an archive game still running) or null | 403 `day_not_over`; 404; 422 |
+| `GET /api/daily/{date}/answers` | ISO date in the path | 200 Answers. When the day had at least `RARITY_MIN_PLAYERS` (5) players, also `players` and a `share` per word: the percentage of them who found it. Below that neither is sent. Counted once per day and kept in memory (`daily.RarityCache`) | 403 `day_not_over` for today or later, whether or not a pair exists; 404 if no pair is stored; 422 |
 | `POST /api/events` | `{"events":[Event, …]}`, 1–50 events | 204 | 401; 404 if any `game_id` isn't the player's (the whole batch is dropped); 429 (1 per second per player) |
 | `GET /api/rankings?mode=&month=` | `mode` required; `month` is `YYYY-MM` and defaults to the current UTC month | 200 `{"mode","month","entries":[BoardRow]}`, the top `BOARD_LIMIT` | 422 |
 | `GET /api/rankings/daily?date=` | ISO date, defaults to today (UTC) | 200 `{"date","entries":[BoardRow]}` | 422 |
@@ -394,6 +411,8 @@ CREATE TABLE games (
   word1       TEXT NOT NULL,
   word2       TEXT NOT NULL,
   total_words INTEGER NOT NULL,
+  total_points INTEGER,            -- migration 3: the points of all answers, for the ranks; NULL in older games
+  archive     INTEGER NOT NULL DEFAULT 0,  -- migration 5: 1 for a past day replayed (mode stays 'daily'); counts nowhere
   started_at  TEXT NOT NULL,
   ended_at    TEXT,
   wrong_count INTEGER NOT NULL DEFAULT 0 CHECK (wrong_count BETWEEN 0 AND 3),

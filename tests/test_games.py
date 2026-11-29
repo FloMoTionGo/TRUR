@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.conftest import FakeClock, LiveServer, db_snapshot, make_client, make_settings
+from tests.conftest import FakeClock, LiveServer, db_snapshot, make_client, make_settings, run_async
 from trur import games
 from trur.app import create_app
 from trur.config import Settings
@@ -23,8 +23,11 @@ CURRENT = "/api/games/current?mode=free"
 GARDEN_WORDS = ("AMAM", "DEARER", "DEER", "GEAR", "GENRES", "NEAR", "NEARER", "RERUNS", "RUNE")
 STATE_KEYS = {
     "game_id", "mode", "daily_date", "word1", "word2", "tries_left", "total_words",
-    "found", "found_count", "score", "won", "game_over", "missed_words",
+    "found", "found_count", "score", "won", "game_over", "missed_words", "ranks",
 }
+# GARDEN × SUMMER holds 56 points: 5, 15, 30, 50 and 70 % of them, rounded up
+GARDEN_RANKS = [{"name": "Apprentice", "points": 3}, {"name": "Builder", "points": 9}, {"name": "Crafter", "points": 17},
+                {"name": "Architect", "points": 28}, {"name": "Master", "points": 40}]
 
 Player = Callable[[str], TestClient]
 
@@ -59,7 +62,7 @@ def test_create_free_game(alice: TestClient) -> None:
     assert game == {
         "game_id": game["game_id"], "mode": "free", "daily_date": None, "word1": "GARDEN", "word2": "SUMMER",
         "tries_left": 3, "total_words": 9, "found": [], "found_count": 0, "score": 0, "won": False,
-        "game_over": False, "missed_words": None,
+        "game_over": False, "missed_words": None, "ranks": GARDEN_RANKS,
     }
     assert not any(word in r.text for word in GARDEN_WORDS)  # no answers in the body (S12)
 
@@ -149,6 +152,40 @@ def test_total_words_comes_from_the_games_row(alice: TestClient, app: FastAPI, m
     start(alice)
     monkeypatch.setattr(app.state.lexicon, "solve", lambda w1, w2: ())
     assert alice.get(CURRENT).json()["game"]["total_words"] == 9
+
+
+# --- ranks inside one grid (L3) ---
+
+def test_ranks_come_from_the_games_row(alice: TestClient, app: FastAPI, db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The points of all answers are stored at creation, so a dictionary change can't shift a rank mid-game."""
+    game = start(alice)
+    assert rows(db_path, "SELECT total_points FROM games WHERE id = ?", game["game_id"]) == [(56,)]
+    monkeypatch.setattr(app.state.lexicon, "solve", lambda w1, w2: ())
+    assert alice.get(CURRENT).json()["game"]["ranks"] == GARDEN_RANKS
+
+
+def test_a_game_from_before_ranks_has_none(alice: TestClient, db_path: Path) -> None:
+    game = start(alice)
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.execute("UPDATE games SET total_points = NULL WHERE id = ?", (game["game_id"],))
+    conn.close()
+    assert alice.get(CURRENT).json()["game"]["ranks"] is None
+
+
+@pytest.mark.parametrize(("total", "want"), [
+    (56, [3, 9, 17, 28, 40]),
+    (100, [5, 15, 30, 50, 70]),
+    (1000, [50, 150, 300, 500, 700]),
+    (8, [1, 2, 3, 4, 6]),       # each rank is above the one before, even where the shares round together
+    (4, [1, 2, 3, 4]),          # a rank that would need more than every answer is left out
+    (0, []),
+])
+def test_rank_thresholds(total: int, want: list[int]) -> None:
+    got = games.rank_thresholds(total)
+    assert [r["points"] for r in got] == want
+    assert [r["name"] for r in got] == [name for name, _ in games.RANKS][:len(want)]
+    assert games.rank_thresholds(None) is None
 
 
 # --- one open free game ---
@@ -499,7 +536,7 @@ def burst(base_url: str, headers: dict[str, str], path: str, body: dict, n: int)
         async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=30) as c:
             return await asyncio.gather(*(c.post(path, json=body) for _ in range(n)))
 
-    return asyncio.run(run())
+    return run_async(run())
 
 
 def test_parallel_identical_submits_score_once(live_server: LiveServer, db_path: Path) -> None:

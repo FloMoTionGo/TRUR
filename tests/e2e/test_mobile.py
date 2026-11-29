@@ -331,7 +331,7 @@ def test_p5_8_accepted_word_flashes_the_found_button(phone: Page, live_server, l
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
     expect(found).to_have_attribute("data-flash", "a")
-    expect(flash).to_have_text("+4")
+    expect(flash).to_have_text("+4 · Apprentice")  # the first word of GARDEN × SUMMER reaches the first rank (L3)
     assert phone.evaluate("getComputedStyle(document.querySelector('.found-flash')).animationName") == "flash-a"
 
     phone.emulate_media(reduced_motion="reduce")
@@ -554,7 +554,8 @@ def test_p7_1_accepted_word_is_announced(phone: Page, live_server, lex: Lexicon)
     for rc in (GE, AR):
         press(tile(phone, *rc))
     press(phone.locator(SEL.format("submit")))
-    expect(phone.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found.")
+    # the first word also reaches the first rank (L3); both go out in one announcement
+    expect(phone.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found. Rank reached: Apprentice.")
 
 
 def test_p7_2_rejected_word_goes_to_the_alert_region(phone: Page, live_server, lex: Lexicon) -> None:
@@ -673,6 +674,7 @@ def test_p8_4_flows_2_and_4_by_touch(new_context, playwright, live_server, devic
     page.locator("#nick").fill("Tester")
     press(page.get_by_role("button", name="Play"))
     page.locator(".tile").first.wait_for()
+    press(page.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
     for rc in (GE, AR):  # flow 2
         press(tile(page, *rc))
@@ -701,6 +703,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     phone.locator("#nick").fill("Tester")
     press(phone.get_by_role("button", name="Play"))
     phone.locator(".tile").first.wait_for()
+    press(phone.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
     for rc in (GE, AR):
         press(tile(phone, *rc))
@@ -785,3 +788,154 @@ def test_results_long_list_scrolls_above_the_action_area(phone: Page, live_serve
         top = s["named"]["bar"]["rect"][1]
         word = end.bounding_box()
         assert word["y"] + word["height"] <= top + 0.5, f"{end} ends at {word['y'] + word['height']}, under the bar at {top}"
+
+
+# --- L1: the daily record ---
+
+RECORD = """(selector) => {
+  const block = document.querySelector(selector);
+  const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  return { block: rect(block), parts: [...block.querySelectorAll("[data-stat], .stats-days span, .stats-more")].map(rect),
+           labels: [...block.querySelectorAll("dt")].map((el) => el.scrollWidth <= el.clientWidth) };
+}"""
+
+
+@pytest.mark.parametrize("where", ["over", "you"])
+def test_l1_the_daily_record_fits_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device, where: str) -> None:
+    fields = daily_over({"past": {1: False, 2: True, 3: False}, "best_score": 144, "longest_word": "UNDEMOCRATICALLY"})
+    open_page(phone, live_server, lex, ready=f'{SEL.format("stats-over")} [data-stat]', **fields)
+    block = SEL.format("stats-over")
+    if where == "you":
+        press(phone.locator(SEL.format("boards-open")))
+        press(phone.get_by_role("tab", name="You", exact=True))
+        block = SEL.format("stats-you")
+        phone.locator(f"{block} [data-stat]").first.wait_for()
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone)
+        assert l1(s) == [] and l2(s) == [] and l3(s) == [], width
+        got = phone.evaluate(RECORD, block)
+        left, _, right, _ = got["block"]
+        assert left >= 0 and right <= width, width
+        assert all(p[0] >= left - 0.5 and p[2] <= right + 0.5 for p in got["parts"]), width
+        assert all(got["labels"]), width  # no label is cut off
+
+
+# --- L2: sharing a daily result ---
+
+def test_l2_share_opens_the_share_sheet_from_a_44_px_button(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    phone.add_init_script("navigator.share = (data) => { window.__shared = data; return Promise.resolve(); };")
+    open_page(phone, live_server, lex, ready=f'{SEL.format("stats-over")} [data-stat]', **daily_over({}))
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone, share=SEL.format("share"))
+        assert l1(s) == [] and l2(s) == [] and l3(s) == [], width
+        left, top, right, bottom = s["named"]["share"]["rect"]
+        assert right - left >= 44 - 0.5 and bottom - top >= 44 - 0.5, width
+    press(phone.locator(SEL.format("share")))
+    phone.wait_for_function("() => window.__shared !== undefined")
+    text = phone.evaluate("window.__shared.text")
+    assert text.startswith("TRUR daily · Sun 11 Oct\n25 points · 1 of ") and "▮▮▮▮▮" in text and "DEMOCRATIC" not in text
+    expect(phone.locator(SEL.format("toast"))).to_be_hidden()  # the sheet is its own feedback
+
+
+# --- U1: how to play ---
+
+def test_u1_the_rules_fit_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex)
+    s = snapshot(phone, opener=SEL.format("help-open"))
+    left, top, right, bottom = s["named"]["opener"]["rect"]
+    assert l2(s) == [] and l3(s) == [] and right - left >= 44 - 0.5 and bottom - top >= 44 - 0.5
+    press(phone.locator(SEL.format("help-open")))
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        assert l1(snapshot(phone)) == [], width
+        box = phone.evaluate("""() => { const d = document.getElementById("help"); const r = d.getBoundingClientRect();
+          return { rect: [r.left, r.top, r.right, r.bottom], wide: d.scrollWidth <= d.clientWidth, top: d.scrollTop }; }""")
+        assert box["rect"][0] >= 0 and box["rect"][2] <= width and box["rect"][1] >= 0, width
+        assert box["rect"][3] <= phone_device.height and box["wide"] and box["top"] == 0, width  # it opens at its first step
+    done = phone.locator(SEL.format("help-done"))
+    done.scroll_into_view_if_needed()
+    press(done)
+    expect(phone.locator("#help")).to_be_hidden()
+
+
+# --- U2: feedback when a word lands ---
+
+ANIMS = """() => { const t = document.querySelector('.tile[data-row="4"][data-col="0"]');
+  return [getComputedStyle(t).animationName, getComputedStyle(t, "::before").animationName]; }"""
+BUZZ = "navigator.vibrate = (pattern) => { (window.__buzz = window.__buzz || []).push(pattern); return true; };"
+
+
+def test_u2_an_accepted_word_pops_buzzes_and_never_blocks_the_next_tap(phone: Page, live_server, lex: Lexicon) -> None:
+    phone.add_init_script(BUZZ)
+    open_page(phone, live_server, lex)
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(tile(phone, *GE)).to_have_attribute("data-pop", "a")
+    assert phone.evaluate(ANIMS) == ["none", "pop-a"]  # on phones only the drawn tile moves, never the button
+    press(tile(phone, *GE))  # while it pops: the tile takes the tap
+    expect(tile(phone, *GE)).to_have_attribute("data-state", "selected")
+    expect(phone.locator(".burst span")).to_have_count(12)  # GEAR reaches the first rank
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+    assert phone.evaluate("window.__buzz") == [10]
+    expect(phone.locator(".burst")).to_have_count(0)  # the blocks are gone within a second
+    expect(tile(phone, *GE)).not_to_have_attribute("data-pop", re.compile(".*"))
+
+    press(phone.locator(SEL.format("clear")))
+    for rc in ((0, 0), (0, 1)):  # GSAS, not a word
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("toast"))).to_be_visible()
+    assert phone.evaluate("window.__buzz") == [10, [30, 40, 30]]
+
+
+def test_u2_under_reduced_motion_nothing_moves(phone: Page, live_server, lex: Lexicon) -> None:
+    phone.emulate_media(reduced_motion="reduce")
+    phone.add_init_script(BUZZ)
+    open_page(phone, live_server, lex)
+    phone.evaluate("""() => { window.__scores = [];
+      new MutationObserver(() => window.__scores.push(document.querySelector('[data-testid="score"]').textContent))
+        .observe(document.querySelector('[data-testid="score"]'), { childList: true, characterData: true, subtree: true }); }""")
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+    assert phone.evaluate("window.__scores") == ["4"]  # set once, not counted up
+    expect(phone.locator(".tile[data-pop]")).to_have_count(0)
+    expect(phone.locator(".burst")).to_have_count(0)
+    assert phone.evaluate("window.__buzz") is None
+    # and the styles agree, should a pop be asked for anyway
+    phone.evaluate("""() => { document.querySelector('.tile[data-row="4"][data-col="0"]').dataset.pop = "a"; }""")
+    assert phone.evaluate(ANIMS) == ["none", "none"]
+
+
+# --- B1: the recovery code ---
+
+def test_b1_saving_and_recovering_fit_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex)
+    press(phone.locator(SEL.format("boards-open")))
+    press(phone.get_by_role("tab", name="You", exact=True))
+    press(phone.locator(SEL.format("save-open")))
+    expect(phone.locator(SEL.format("save-code"))).to_have_text("lodi-banu-kefa-tumo")
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone, code=SEL.format("save-code"))
+        assert l1(s) == [] and l3(s) == [], width
+        left, _, right, _ = s["named"]["code"]["rect"]
+        assert left >= 0 and right <= width, width
+
+
+def test_b1_the_recovery_form_fits_down_to_320_px(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready="#nick", nickname=None)
+    press(phone.locator(SEL.format("recover-open")))
+    for width in (phone_device.width, 320):
+        phone.set_viewport_size({"width": width, "height": phone_device.height})
+        s = snapshot(phone, send=SEL.format("recover-submit"), toggle=SEL.format("recover-open"))
+        assert l1(s) == [] and l3(s) == [], width
+        for name in ("send", "toggle"):
+            left, top, right, bottom = s["named"][name]["rect"]
+            assert left >= 0 and right <= width, (name, width)
+        send = s["named"]["send"]["rect"]
+        assert send[3] - send[1] >= 44 - 0.5

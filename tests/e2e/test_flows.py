@@ -1,11 +1,13 @@
 """E2E flows (docs/test-strategy.md §5) on the live server; only flow 9 keeps its mocked API."""
 
+import re
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import register
+from tests.e2e.conftest import register, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -61,7 +63,7 @@ def test_flow_3_undo_and_clear_send_nothing(game_page: Page) -> None:
         tile(game_page, rc).click()
     expect(game_page.locator("#preview")).to_have_text("→ GENE")
     game_page.locator(SEL.format("clear")).click()
-    expect(game_page.locator("#preview")).to_have_text("Click tiles to build a word")
+    expect(game_page.locator("#preview")).to_have_text("Click or type tiles to build a word")
     expect(game_page.locator('.tile[data-state="selected"]')).to_have_count(0)
     assert api_calls == []
 
@@ -195,6 +197,9 @@ def test_flow_7_daily_game(game_page: Page) -> None:
     expect(game_page.locator(SEL.format("missed"))).to_be_hidden()  # no missed words in daily
     expect(game_page.locator(SEL.format("over-answers-note"))).to_contain_text("after midnight UTC")
     expect(game_page.locator(SEL.format("new-game"))).to_have_text("Play free")
+    # the server's clock stands at noon UTC; this browser's clock is today's real time
+    expect(game_page.locator(SEL.format("over-next"))).to_have_text("New daily in 12 h")
+    expect(game_page.locator(SEL.format("over-streak"))).to_have_text("1 day in a row")
 
 
 def test_daily_tab_again_shows_the_finished_game(game_page: Page) -> None:
@@ -211,8 +216,14 @@ def test_past_answers_before_midnight_show_yesterday(game_page: Page) -> None:
     open_daily(game_page)
     game_page.locator(SEL.format("past-answers")).click()
     expect(game_page.locator(SEL.format("answers-date"))).to_have_text("Sat 10 Oct 2026")
-    expect(game_page.locator(SEL.format("answers-meta"))).to_contain_text("STRONG × MEANING")
+    expect(game_page.locator(SEL.format("answers-meta"))).to_have_text("STRONG × MEANING · 2 words")
+    # a day not played: the choice comes first, and no answer is on the page (L6)
+    expect(game_page.locator(SEL.format("answers-play-text"))).to_have_text("You didn’t play this day. Play it now, or see its answers.")
+    expect(game_page.locator(SEL.format("answers-list"))).to_be_hidden()
+    assert "GENERATION" not in game_page.locator("#screen-answers").inner_text()
+    game_page.locator(SEL.format("answers-show")).click()
     expect(game_page.locator(SEL.format("answers-list")).locator("li").first).to_have_text("GENERATION25")
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_hidden()
     expect(game_page.locator(SEL.format("answers-next"))).to_be_disabled()  # today's answers aren't out
     expect(game_page.locator(SEL.format("answers-you"))).to_be_hidden()  # no daily game that day
     game_page.locator(SEL.format("answers-back")).click()
@@ -237,8 +248,10 @@ def test_past_answers_after_midnight_mark_your_finds(game_page: Page, live_serve
     game_page.locator(SEL.format("answers-prev")).click()
     expect(game_page.locator(SEL.format("answers-date"))).to_have_text("Sat 10 Oct 2026")
     expect(game_page.locator(SEL.format("answers-you"))).to_be_hidden()
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_visible()  # not played: the choice, not the list
     game_page.locator(SEL.format("answers-prev")).click()
     expect(game_page.locator(SEL.format("answers-empty"))).to_have_text("There was no daily challenge on that day.")
+    expect(game_page.locator(SEL.format("answers-play"))).to_be_hidden()
     game_page.locator(SEL.format("answers-back")).click()
     expect(game_page.locator(SEL.format("over-score"))).to_have_text("25")  # back where it came from
 
@@ -295,3 +308,566 @@ def test_flow_8_nickname_shows_as_text_on_the_board(game_page: Page, live_server
     expect(cells).to_have_text(["1", XSS, "99"])
     expect(game_page.locator("#screen-boards img")).to_have_count(0)
     assert game_page.evaluate("window.__x") is None
+
+
+# --- the daily record (L1): the streak and the statistics ---
+
+def stat(page: Page, block: str, key: str):
+    return page.locator(f'{SEL.format(block)} [data-stat="{key}"] dd')
+
+
+def open_you(page: Page) -> None:
+    page.locator(SEL.format("boards-open")).click()
+    page.get_by_role("tab", name="You", exact=True).click()
+
+
+def test_finishing_a_daily_takes_the_streak_from_0_to_1(game_page: Page) -> None:
+    open_you(game_page)
+    expect(stat(game_page, "stats-you", "streak")).to_have_text("0")
+    expect(game_page.locator(f'{SEL.format("stats-you")} .stats-more')).to_have_text("Find a word in the daily to start a streak.")
+    expect(game_page.locator(SEL.format("boards-period"))).to_be_hidden()  # no month to page through here
+    game_page.locator(SEL.format("boards-back")).click()
+
+    open_daily(game_page)
+    play(game_page, *DEMOCRATIC)
+    game_page.locator(SEL.format("end")).click()
+    for key, text in (("played", "1"), ("rate", "100"), ("streak", "1"), ("best", "1")):
+        expect(stat(game_page, "stats-over", key)).to_have_text(text)
+    record = game_page.locator(SEL.format("stats-over"))
+    expect(record.locator(".stats-more")).to_have_text("Best score 25 · Longest word DEMOCRATIC")
+    expect(record.locator(".stats-days span")).to_have_count(30)
+    expect(record.locator('.stats-days [data-day="won"]')).to_have_count(1)
+    expect(record.locator(".stats-days")).to_have_attribute("aria-label", "Last 30 days: played on 1, won on 1. Today is last.")
+    expect(game_page.locator(SEL.format("streak"))).to_be_hidden()  # one day is no badge yet
+
+    open_you(game_page)
+    expect(stat(game_page, "stats-you", "streak")).to_have_text("1")
+    game_page.get_by_role("tab", name="Free · month").click()  # the board comes back with its month
+    expect(game_page.locator(SEL.format("boards-period"))).to_have_text("October 2026")
+    expect(game_page.locator(SEL.format("stats-you"))).to_be_hidden()
+
+
+def test_the_header_shows_the_streak_from_two_days_on(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.mode, fake_api.daily_date, fake_api.word1, fake_api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
+    fake_api.past = {1: False}  # played yesterday: a streak of one until today's first word
+    page.goto(live_server.base_url + "/")
+    opener, badge = page.locator(SEL.format("boards-open")), page.locator(SEL.format("streak"))
+    expect(opener).to_have_attribute("data-streak", "1")
+    expect(badge).to_be_hidden()
+    expect(opener).to_have_attribute("aria-label", "Leaderboards and your statistics")
+
+    play(page, *DEMOCRATIC)
+    expect(badge).to_have_text("2")
+    expect(badge).to_have_attribute("aria-hidden", "true")  # the button's label carries it for screen readers
+    expect(opener).to_have_attribute("aria-label", "Leaderboards and your statistics, 2 days in a row")
+    assert console_errors == []
+
+
+def test_a_failed_statistics_request_leaves_the_game_playable(page: Page, live_server, fake_api, console_errors) -> None:
+    page.route("**/api/users/me/stats", lambda route: route.abort())
+    fake_api.mode, fake_api.daily_date, fake_api.over = "daily", "2026-10-11", True
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(f'{SEL.format("stats-over")} .stats-more')).to_have_text("Couldn’t load your statistics.")
+    expect(page.locator(SEL.format("new-game"))).to_be_enabled()
+    expect(page.locator(SEL.format("streak"))).to_be_hidden()
+
+
+# --- the next daily (L4): a countdown on the server's clock ---
+
+SERVER_NOON = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)  # FakeApi.server_time
+COUNT_NOTES = """() => {
+  window.__notes = 0;
+  new MutationObserver((list) => { window.__notes += list.length; })
+    .observe(document.querySelector('[data-testid="over-next"]'), { childList: true, characterData: true, subtree: true });
+}"""
+
+
+def daily_over_page(page: Page, live_server, fake_api, device_time: datetime) -> None:
+    fake_api.mode, fake_api.daily_date, fake_api.word1, fake_api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
+    fake_api.found, fake_api.over, fake_api.past = ["DEMOCRATIC"], True, {1: False, 2: False}
+    page.clock.install(time=device_time)
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(SEL.format("over-streak"))).to_have_text("3 days in a row")
+
+
+@pytest.mark.parametrize("hours_off", [2, -2])
+def test_the_countdown_runs_on_the_servers_clock(page: Page, live_server, fake_api, console_errors, hours_off: int) -> None:
+    daily_over_page(page, live_server, fake_api, SERVER_NOON + timedelta(hours=hours_off))
+    note, button = page.locator(SEL.format("over-next")), page.locator(SEL.format("new-game"))
+    expect(note).to_have_text("New daily in 12 h")  # midnight UTC, whatever the device says
+    expect(button).to_have_text("Play free")
+    assert page.evaluate("document.querySelector('[data-testid=over-next]').closest('[aria-live], [role=status], [role=alert]')") is None
+
+    page.evaluate(COUNT_NOTES)
+    page.clock.run_for(3 * 60_000)
+    expect(note).to_have_text("New daily in 11 h 57 min")
+    assert page.evaluate("window.__notes") == 3  # once a minute, not every second
+
+    page.clock.fast_forward(11 * 3600_000 + 56 * 60_000)  # a jump, as after a sleeping laptop: the next tick catches up
+    expect(note).to_have_text("New daily in 1 min")
+    page.clock.fast_forward(60_000)
+    expect(note).to_have_text("Today’s daily is ready.")
+    expect(button).to_have_text("Play today’s daily")
+    fake_api.daily_date, fake_api.found, fake_api.over = "2026-10-12", [], False
+    button.click()
+    expect(page.locator(".tile").first).to_be_visible()
+    assert "POST /api/games" in fake_api.calls[-3:]
+    assert console_errors == []
+
+
+# --- sharing a daily result (L2): how the game went, and no word ---
+
+SHARE_TEXT = "async ([game, host]) => (await import('/js/share.js')).shareText(game, host)"
+
+
+def test_share_copies_a_result_without_any_word(game_page: Page, lex) -> None:
+    # the page's own clipboard call is caught, so a test run never overwrites the system clipboard
+    game_page.evaluate("navigator.clipboard.writeText = (text) => { window.__copied = text; return Promise.resolve(); }")
+    game_page.locator(SEL.format("end")).click()
+    expect(game_page.locator(SEL.format("share"))).to_be_hidden()  # free play has nothing to compare
+    open_daily(game_page)
+    play(game_page, *DEMOCRATIC)
+    game_page.locator(SEL.format("end")).click()
+    game_page.locator(SEL.format("share")).click()
+    expect(game_page.locator("#toast-title")).to_have_text("Copied")
+
+    text = game_page.evaluate("window.__copied")
+    answers = lex.solve("MEDICAL", "CORRECT")
+    host = game_page.evaluate("location.host")
+    assert text == f"TRUR daily · Sun 11 Oct\n25 points · 1 of {len(answers)} words · longest 10 letters\n▮▮▮▮▮\n{host}"
+    assert not [w for w in (*answers, "MEDICAL", "CORRECT") if w in text.upper()]
+
+
+def test_share_text_groups_the_words_shortest_first(game_page: Page) -> None:
+    found = [{"word": w, "points": 0} for w in ("DEMOCRATIC", "GEAR", "DEARER", "NEAR")]
+    game = {"daily_date": "2026-11-28", "score": 42, "found": found, "found_count": 4, "total_words": 23}
+    text = game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev"])
+    assert text.split("\n") == ["TRUR daily · Sat 28 Nov", "42 points · 4 of 23 words · longest 10 letters",
+                                "▮▮ ▮▮ ▮▮▮ ▮▮▮▮▮", "trur.fly.dev"]
+    assert not [w["word"] for w in found if w["word"] in text.upper()]
+    nothing = {"daily_date": "2026-11-28", "score": 0, "found": [], "found_count": 0, "total_words": 23}
+    assert game_page.evaluate(SHARE_TEXT, [nothing, "trur.fly.dev"]).split("\n") == [
+        "TRUR daily · Sat 28 Nov", "0 points · 0 of 23 words", "trur.fly.dev"]
+
+
+def test_share_says_so_when_the_clipboard_refuses(page: Page, live_server, fake_api) -> None:
+    fake_api.mode, fake_api.daily_date, fake_api.over = "daily", "2026-10-11", True
+    page.add_init_script("Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });")
+    page.goto(live_server.base_url + "/")
+    page.locator(SEL.format("share")).click()
+    expect(page.locator("#toast-title")).to_have_text("Couldn’t share")
+
+
+# --- how to play (U1) ---
+
+# Tab may pass through the browser's own controls (then <body> has focus), never through the page behind
+HELP_FOCUS = "() => { const a = document.activeElement; return a === document.body || document.getElementById('help').contains(a); }"
+
+
+def test_a_new_player_sees_the_rules_once_and_a_returning_one_never(page: Page, live_server, console_errors) -> None:
+    page.goto(live_server.base_url + "/")
+    expect(page.locator("#help")).to_be_hidden()  # not over the nickname prompt
+    page.locator("#nick").fill("Tester")
+    page.get_by_role("button", name="Play").click()
+    rules = page.locator("#help")
+    expect(rules).to_be_visible()
+    expect(rules.get_by_role("heading", name="How to play")).to_be_visible()
+    expect(rules.locator(".help-steps li")).to_have_count(3)
+    expect(rules.locator("img")).to_have_count(0)  # the pictures are the real tile styles
+    assert page.evaluate("document.getElementById('help').matches(':modal')")
+    page.locator(SEL.format("help-done")).click()
+    expect(rules).to_be_hidden()
+    expect(page.locator(".tile")).to_have_count(36)
+
+    page.reload()
+    expect(page.locator(".tile")).to_have_count(36)
+    expect(rules).to_be_hidden()
+    page.evaluate("localStorage.clear()")  # even without the mark: only the nickname flow shows it unasked
+    page.reload()
+    expect(page.locator(".tile")).to_have_count(36)
+    expect(rules).to_be_hidden()
+    assert console_errors == []
+
+
+def test_the_question_mark_opens_the_rules_and_escape_returns_to_it(game_page: Page) -> None:
+    opener, rules = game_page.locator(SEL.format("help-open")), game_page.locator("#help")
+    expect(opener).to_have_attribute("aria-label", "How to play")
+    opener.click()
+    expect(rules).to_be_visible()
+    for _ in range(6):  # focus never reaches the page behind the dialog
+        game_page.keyboard.press("Tab")
+        assert game_page.evaluate(HELP_FOCUS)
+    game_page.keyboard.press("Escape")
+    expect(rules).to_be_hidden()
+    expect(opener).to_be_focused()
+
+    opener.click()
+    game_page.locator(SEL.format("help-close")).click()
+    expect(rules).to_be_hidden()
+    expect(opener).to_be_focused()
+    opener.click()
+    game_page.mouse.click(5, 5)  # the backdrop
+    expect(rules).to_be_hidden()
+
+    play(game_page, GE, AR)  # the game is as it was
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    game_page.locator(SEL.format("end")).click()
+    expect(opener).to_be_hidden()  # the "?" belongs to the game's action area
+
+
+# --- ranks inside one grid (L3): GARDEN × SUMMER holds 56 points, so the ranks come at 3, 9, 17, 28 and 40 ---
+
+COUNT_RANK_NEWS = """() => {
+  window.__rankNews = 0;
+  new MutationObserver(() => { if (/Rank reached/.test(document.getElementById("sr-status").textContent)) window.__rankNews += 1; })
+    .observe(document.getElementById("sr-status"), { childList: true, characterData: true, subtree: true });
+}"""
+
+
+def test_a_rank_is_shown_with_its_bar_and_announced_once(game_page: Page) -> None:
+    name, to_next, bar = (game_page.locator(SEL.format(t)) for t in ("rank-name", "rank-next", "rank-bar"))
+    expect(name).to_have_text("No rank yet")
+    expect(to_next).to_have_text("3 points to Apprentice")
+    expect(bar).to_have_attribute("aria-label", "Rank 0 of 5, 3 points to the next")
+    game_page.evaluate(COUNT_RANK_NEWS)
+
+    play(game_page, GE, AR)  # GEAR, 4 points
+    expect(name).to_have_text("Apprentice")
+    expect(to_next).to_have_text("5 points to Builder")
+    expect(bar).to_have_attribute("aria-label", "Rank 1 of 5, 5 points to the next")
+    expect(game_page.locator(SEL.format("rank"))).to_have_attribute("data-up", "a")
+    expect(game_page.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found. Rank reached: Apprentice.")
+    assert round(float(game_page.evaluate("getComputedStyle(document.querySelector('[data-testid=rank-bar]')).getPropertyValue('--share')")), 3) == round(1 / 6, 3)
+
+    play(game_page, NE, AR)  # NEAR: 8 points, one short of Builder
+    expect(to_next).to_have_text("1 point to Builder")
+    expect(bar).to_have_attribute("aria-label", "Rank 1 of 5, 1 point to the next")
+    expect(game_page.locator("#sr-status")).to_have_text("NEAR, 4 points. 2 of 9 found.")
+    assert game_page.evaluate("window.__rankNews") == 1  # told once, with the word that reached it
+
+    game_page.reload()  # the rank comes back with the game, and reaching it isn't announced again
+    expect(name).to_have_text("Apprentice")
+    expect(game_page.locator("#sr-status")).to_have_text("")
+    game_page.locator(SEL.format("end")).click()
+    expect(game_page.locator(SEL.format("over-meta"))).to_have_text("points · 2 of 9 words · Apprentice")
+
+
+def test_a_game_without_ranks_shows_no_rank(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.ranked = False
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(SEL.format("counter"))).to_have_text("Found 0 of 9")
+    expect(page.locator(SEL.format("rank"))).to_be_hidden()
+    play(page, GE, AR)
+    expect(page.locator(SEL.format("score"))).to_have_text("4")
+    expect(page.locator("#sr-status")).to_have_text("GEAR, 4 points. 1 of 9 found.")
+    assert console_errors == []
+
+
+# --- the pick order on picked tiles (U3) ---
+
+# the drawn number: '"1"' from content '"1" / ""' (the empty alt text keeps it out of the tile's name)
+AFTER = "(el) => { const s = getComputedStyle(el, '::after'); return s.display === 'none' ? null : s.content.split(' / ')[0]; }"
+
+
+def test_picked_tiles_show_their_order_and_keep_their_name(game_page: Page) -> None:
+    ge, ar = tile(game_page, GE), tile(game_page, AR)
+    assert ge.evaluate(AFTER) == "none"  # nothing drawn on a tile that isn't picked
+    ge.click()
+    ar.click()
+    assert (ge.evaluate(AFTER), ar.evaluate(AFTER)) == ('"1"', '"2"')
+    expect(game_page.get_by_role("button", name="GE", exact=True, pressed=True)).to_have_count(1)  # the name is still the two letters
+    expect(ge).to_have_attribute("aria-description", "pick 1 of 2")
+    expect(ar).to_have_attribute("aria-description", "pick 2 of 2")
+
+    ge.click()  # taking the first one back moves the second up
+    assert (ge.evaluate(AFTER), ar.evaluate(AFTER)) == ("none", '"1"')
+    expect(ge).not_to_have_attribute("aria-description", re.compile(".*"))
+    expect(ar).to_have_attribute("aria-description", "pick 1 of 1")
+    game_page.locator(SEL.format("clear")).click()
+    expect(game_page.locator(".tile[data-order]")).to_have_count(0)
+
+
+def test_small_tiles_leave_the_pick_order_out(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.word1, fake_api.word2 = "ABCDEFGHIJ", "KLMNOPQRST"  # 10 × 10: tiles under 36 px
+    page.goto(live_server.base_url + "/")
+    first = tile(page, (0, 0))
+    first.click()
+    expect(page.locator("#grid")).to_have_attribute("data-dense", "true")
+    expect(first).to_have_attribute("data-order", "1")
+    assert first.evaluate(AFTER) is None
+    expect(first).to_have_attribute("aria-description", "pick 1 of 1")  # still told to screen readers
+    assert console_errors == []
+
+
+# --- feedback when a word lands (U2) ---
+
+def test_an_accepted_word_pops_its_tiles_and_counts_the_score_up(game_page: Page) -> None:
+    game_page.evaluate("""() => { window.__scores = [];
+      new MutationObserver(() => window.__scores.push(Number(document.querySelector('[data-testid="score"]').textContent)))
+        .observe(document.querySelector('[data-testid="score"]'), { childList: true, characterData: true, subtree: true }); }""")
+    play(game_page, GE, AR)
+    expect(tile(game_page, GE)).to_have_attribute("data-pop", "a")
+    assert game_page.evaluate("getComputedStyle(document.querySelector('.tile[data-pop]')).animationName") == "pop-a"
+    delays = [tile(game_page, rc).evaluate("(el) => el.style.getPropertyValue('--pop-delay')") for rc in (GE, AR)]
+    assert delays == ["0ms", "40ms"]  # in pick order
+    tile(game_page, AR).click()  # selectable while it pops
+    expect(tile(game_page, AR)).to_have_attribute("data-state", "selected")
+    expect(game_page.locator(".burst span")).to_have_count(12)  # the first rank, from the rank block
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    scores = game_page.evaluate("window.__scores")
+    assert scores == sorted(scores) and scores[-1] == 4 and len(scores) > 1  # it counts up, never down
+    expect(game_page.locator(".burst")).to_have_count(0)
+    expect(game_page.locator(".tile[data-pop]")).to_have_count(0)
+
+    game_page.locator(SEL.format("clear")).click()
+    play(game_page, NE, AR)  # no new rank: no blocks
+    expect(game_page.locator(SEL.format("score"))).to_have_text("8")
+    expect(game_page.locator(".burst")).to_have_count(0)
+
+
+def test_a_daily_win_throws_blocks_from_the_won_banner(game_page: Page) -> None:
+    open_daily(game_page)
+    play(game_page, *DEMOCRATIC)
+    expect(game_page.locator(SEL.format("won"))).to_be_visible()
+    expect(game_page.locator(".burst")).to_have_count(1)  # one burst for the win, not a second for the rank
+    box = game_page.locator(SEL.format("won")).bounding_box()
+    tops = game_page.locator(".burst span").evaluate_all("(els) => els.map((el) => parseFloat(el.style.getPropertyValue('--y')))")
+    app_top = game_page.locator("#app").bounding_box()["y"]
+    assert all(box["y"] <= app_top + y <= box["y"] + box["height"] for y in tops)
+
+
+# --- the recovery code (B1): save a player, bring it back in another browser ---
+
+CODE_SHAPE = re.compile(r"^([bdfghjklmnprstvz][aeiou]){2}(-([bdfghjklmnprstvz][aeiou]){2}){3}$")
+
+
+def test_a_saved_player_comes_back_in_another_browser(game_page: Page, live_server, new_context) -> None:
+    play(game_page, GE, AR)
+    open_you(game_page)
+    game_page.locator(SEL.format("save-open")).click()
+    shown = game_page.locator(SEL.format("save-code"))
+    expect(shown).to_have_text(CODE_SHAPE)
+    code = shown.inner_text()
+    expect(game_page.locator(SEL.format("save-open"))).to_have_text("Make a new code")
+    game_page.get_by_role("tab", name="Free · month").click()  # shown once: leaving the tab takes it away
+    game_page.get_by_role("tab", name="You", exact=True).click()
+    expect(game_page.locator(SEL.format("save-box"))).to_be_hidden()
+    expect(shown).to_have_text("")
+
+    other = new_context().new_page()  # another browser: no cookie
+    errors = watch_errors(other)
+    other.goto(live_server.base_url + "/")
+    other.locator(SEL.format("recover-open")).click()
+    expect(other.get_by_role("heading", name="Bring back your player")).to_be_visible()
+    expect(other.locator("#nick-form")).to_be_hidden()
+    other.locator("#recover-nick").fill("Tester")
+    other.locator("#recover-code").fill("bada-bada-bada-bada")
+    other.locator(SEL.format("recover-submit")).click()
+    expect(other.locator("#recover-error")).to_have_text("That nickname and code don’t match.".replace("’", "'"))
+    other.locator("#recover-code").fill(code.upper().replace("-", " "))
+    other.locator(SEL.format("recover-submit")).click()
+    expect(other.locator(".tile")).to_have_count(36)
+    expect(other.locator("#help")).to_be_hidden()  # a returning player isn't shown the rules
+    expect(other.locator(SEL.format("score"))).to_have_text("4")  # the same player's open game
+    other.reload()
+    expect(other.locator(SEL.format("score"))).to_have_text("4")  # and it stays that player
+    assert [e for e in errors if "403" not in e] == []  # the wrong code's 403 is expected
+
+    game_page.reload()
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")  # the first browser is still signed in
+
+
+def test_the_recovery_form_swaps_with_the_nickname_form(page: Page, live_server, fake_api, console_errors) -> None:
+    fake_api.nickname, fake_api.saved = None, ("Tester", "lodi-banu-kefa-tumo")
+    page.goto(live_server.base_url + "/")
+    toggle = page.locator(SEL.format("recover-open"))
+    expect(toggle).to_have_text("I have a recovery code")
+    toggle.click()
+    expect(page.locator("#recover-nick")).to_be_focused()
+    expect(toggle).to_have_text("I’m new here: pick a nickname")
+    toggle.click()
+    expect(page.get_by_role("heading", name="Pick a nickname")).to_be_visible()
+    expect(page.locator("#recover-form")).to_be_hidden()
+    expect(page.locator("#nick")).to_be_focused()
+    expect(page.locator(SEL.format("privacy"))).to_contain_text("recovery code")
+
+    toggle.click()
+    page.locator("#recover-nick").fill("Tester")
+    page.locator("#recover-code").fill("lodi-banu-kefa-tumo")
+    page.keyboard.press("Enter")
+    expect(page.locator(".tile").first).to_be_visible()
+    expect(page.locator("#help")).to_be_hidden()
+
+
+# --- how rare each word was (L5) ---
+
+def daily_over(fake_api) -> None:
+    fake_api.mode, fake_api.daily_date, fake_api.word1, fake_api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
+    fake_api.found, fake_api.over = ["DEMOCRATIC"], True
+
+
+def test_past_answers_show_each_words_share_as_a_bar_with_a_text(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)
+    fake_api.players = 12
+    page.goto(live_server.base_url + "/")
+    page.locator(SEL.format("past-answers-over")).click()
+    expect(page.locator(SEL.format("answers-players"))).to_have_text("share of the day’s 12 players")
+    mine = page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')
+    expect(mine).to_have_attribute("data-share", "100")
+    expect(mine).to_have_text("DEMOCRATIC25, found by 100 percent")  # the bar's text equivalent, for screen readers
+    expect(mine).to_have_attribute("title", "Found by 100 % of players")
+    rows = page.locator(f'{SEL.format("answers-list")} li')
+    assert rows.count() == 4 and page.locator(f'{SEL.format("answers-list")} li[data-share]').count() == 4
+    widths = rows.evaluate_all("(els) => els.map((el) => [Number(el.dataset.share), parseFloat(getComputedStyle(el, '::after').width), el.clientWidth - 8])")
+    assert all(abs(bar - full * share / 100) <= 1 for share, bar, full in widths)  # the bar is as wide as the share
+    assert console_errors == []
+
+
+def test_past_answers_without_shares_show_no_bars(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)  # a day with too few players: the server sends no shares
+    page.goto(live_server.base_url + "/")
+    page.locator(SEL.format("past-answers-over")).click()
+    expect(page.locator(f'{SEL.format("answers-list")} li')).to_have_count(4)
+    expect(page.locator(SEL.format("answers-shares"))).to_be_hidden()
+    expect(page.locator(f'{SEL.format("answers-list")} li[data-share]')).to_have_count(0)
+    expect(page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')).to_have_text("DEMOCRATIC25")
+    assert console_errors == []
+
+
+def test_the_statistics_name_the_rarest_find(page: Page, live_server, fake_api, console_errors) -> None:
+    daily_over(fake_api)
+    page.goto(live_server.base_url + "/")
+    expect(page.locator(f'{SEL.format("stats-over")} [data-stat]').first).to_be_visible()
+    expect(page.locator(SEL.format("stats-rarest"))).to_have_count(0)  # none yet
+    fake_api.rarest = {"word": "DEARER", "share": 8, "date": "2026-10-09"}
+    open_you(page)
+    expect(page.locator(SEL.format("stats-rarest"))).to_have_text("Rarest find: DEARER, found by 8 % of players")
+    assert console_errors == []
+
+
+# --- the daily archive (L6): STRONG across, MEANING down on 2026-10-10 ---
+
+SAGE = [(2, 0), (1, 5)]  # SA GE
+
+
+def test_a_past_day_is_replayed_from_past_answers(game_page: Page) -> None:
+    open_daily(game_page)
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
+    expect(game_page.locator(".grid .head:not(.head-col)")).to_have_text(list("MEANING"))
+    expect(game_page.locator(SEL.format("answers-note"))).to_have_text("Sat 10 Oct, replayed. It counts for no board and no streak.")
+    expect(game_page.locator(SEL.format("won"))).to_be_hidden()
+    play(game_page, *SAGE)
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+
+    game_page.locator(SEL.format("past-answers")).click()  # back to the archive with the game still open
+    expect(game_page.locator(SEL.format("answers-play-text"))).to_have_text("You’re replaying this day. Go on, or see its answers.")
+    expect(game_page.locator(SEL.format("answers-play-go"))).to_have_text("Go on playing")
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+
+    game_page.locator(SEL.format("end")).click()
+    expect(game_page.locator(SEL.format("over-reason"))).to_have_text("Sat 10 Oct, replayed · You ended the game · STRONG × MEANING")
+    expect(game_page.locator(f'{SEL.format("missed")} li')).to_have_text(["GENERATION25"])  # a past day's answers are public
+    expect(game_page.locator(SEL.format("share"))).to_be_hidden()
+    expect(game_page.locator(SEL.format("stats-over"))).to_be_hidden()
+    game_page.locator(SEL.format("past-answers-over")).click()
+    expect(game_page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')).to_have_text(["SAGE4"])
+    game_page.locator(SEL.format("answers-back")).click()
+
+    open_you(game_page)  # it counted for nothing
+    expect(stat(game_page, "stats-you", "played")).to_have_text("0")
+    game_page.get_by_role("tab", name="Today’s daily").click()
+    expect(game_page.locator(SEL.format("boards-empty"))).to_be_visible()
+
+
+def test_showing_the_answers_ends_a_replayed_day(game_page: Page) -> None:
+    open_daily(game_page)
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-play-go")).click()
+    expect(game_page.locator(".grid .head-col")).to_have_text(list("STRONG"))
+    game_page.locator(SEL.format("past-answers")).click()
+    game_page.locator(SEL.format("answers-show")).click()
+    expect(game_page.locator(SEL.format("answers-list")).locator("li").first).to_have_text("GENERATION25")
+    game_page.locator(SEL.format("answers-back")).click()
+    # back from the answers the game is over, and nothing more can be sent
+    expect(game_page.locator(SEL.format("over-reason"))).to_have_text("Sat 10 Oct, replayed · You ended the game · STRONG × MEANING")
+    expect(game_page.locator(f'{SEL.format("missed")} li')).to_have_text(["GENERATION25", "SAGE4"])
+    expect(game_page.locator(SEL.format("over-score"))).to_have_text("0")
+
+
+# --- typing on desktop (U4) ---
+
+def picked(page: Page) -> list[str]:
+    return page.locator('.tile[data-state="selected"]').evaluate_all(
+        "(els) => els.sort((a, b) => a.dataset.order - b.dataset.order).map((el) => `${el.textContent}@${el.dataset.row},${el.dataset.col}`)")
+
+
+def test_gear_is_spelled_by_typing(game_page: Page) -> None:
+    preview = game_page.locator("#preview")
+    game_page.keyboard.press("g")
+    expect(preview).to_have_text("→ G…")  # the first letter of a pair waits for the second
+    game_page.keyboard.type("ear")
+    expect(preview).to_have_text("→ GEAR")
+    assert picked(game_page) == ["GE@4,0", "AR@5,1"]
+    game_page.keyboard.press("Enter")
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    expect(game_page.locator(SEL.format("found-list")).locator("li")).to_have_text(["GEAR4"])
+
+    game_page.keyboard.type("GMgmgm")  # the pair is on the grid twice: the first one not picked yet, then none left
+    assert picked(game_page) == ["GM@2,0", "GM@3,0"]
+    game_page.keyboard.type("zz")  # no such tile
+    expect(preview).to_have_text("→ GMGM")
+    game_page.keyboard.press("n")
+    game_page.keyboard.press("Backspace")  # first the waiting letter,
+    expect(preview).to_have_text("→ GMGM")
+    game_page.keyboard.press("Backspace")  # then the last tile
+    assert picked(game_page) == ["GM@2,0"]
+    game_page.keyboard.press("Escape")
+    expect(game_page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(preview).to_have_text("Click or type tiles to build a word")
+
+    tile(game_page, GE).click()  # mouse and keys together: the clicked tile has the focus,
+    game_page.keyboard.type("ar")  # typing takes it off the grid,
+    game_page.keyboard.press("Enter")  # so Enter submits and doesn't press the tile again
+    expect(game_page.locator("#toast-title")).to_have_text("GEAR is already in your list")
+    game_page.keyboard.press("Tab")  # keyboard focus on a tile: Enter picks it, as it always did
+    focused = game_page.locator(".tile:focus")
+    expect(focused).to_have_count(1)
+    game_page.keyboard.press("Enter")
+    expect(focused).to_have_attribute("data-state", "selected")
+    game_page.locator("body").click(position={"x": 5, "y": 5})
+    game_page.keyboard.press("Escape")
+
+    game_page.keyboard.press("Control+g")  # shortcuts with a modifier are left to the browser
+    game_page.keyboard.press("e")
+    expect(preview).to_have_text("→ E…")
+
+
+def test_typing_is_off_in_text_fields_dialogs_and_on_other_screens(page: Page, live_server, console_errors) -> None:
+    page.goto(live_server.base_url + "/")
+    expect(page.locator("#nick")).to_be_focused()  # the nickname screen is up; before that the keys would go nowhere
+    page.locator("#nick").press_sequentially("Gear")  # the nickname field takes its letters itself
+    expect(page.locator("#nick")).to_have_value("Gear")
+    page.keyboard.press("Enter")  # and Enter sends the form
+    expect(page.locator("#help")).to_be_visible()
+    page.keyboard.type("gear")  # the rules are open: nothing is picked behind them
+    page.keyboard.press("Escape")
+    expect(page.locator("#help")).to_be_hidden()
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator("#preview")).to_have_text("Click or type tiles to build a word")
+
+    page.keyboard.type("gear")
+    page.locator(SEL.format("clear")).focus()
+    page.keyboard.press("Enter")  # Enter on a focused button presses that button, here Clear
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator(SEL.format("score"))).to_have_text("0")
+
+    page.locator(SEL.format("boards-open")).click()
+    page.keyboard.type("gear")  # on the leaderboards
+    page.keyboard.press("Enter")
+    page.locator(SEL.format("boards-back")).click()
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator(SEL.format("score"))).to_have_text("0")
+    assert console_errors == []

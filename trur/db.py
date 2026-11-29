@@ -144,6 +144,29 @@ CREATE UNIQUE INDEX match_submissions_valid_once ON match_submissions(match_id, 
 CREATE INDEX match_submissions_match ON match_submissions(match_id, submitted_at);
 ALTER TABLE events ADD COLUMN match_id TEXT REFERENCES matches(id) ON DELETE CASCADE;
 """,
+    # 3: the points of all of a game's answers, stored at creation like total_words: the ranks inside one
+    # grid are shares of it (todo L3). NULL for games started before this; those show no ranks.
+    """
+ALTER TABLE games ADD COLUMN total_points INTEGER;
+""",
+    # 4: the recovery code (todo B1). The code is stored salted and scrypt-hashed, never itself. A browser
+    # that recovers a player gets a token of its own here, so the player's other browsers stay signed in.
+    """
+ALTER TABLE users ADD COLUMN recovery_salt TEXT;
+ALTER TABLE users ADD COLUMN recovery_hash TEXT;
+CREATE TABLE user_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX user_tokens_user ON user_tokens(user_id, created_at);
+""",
+    # 5: the daily archive (todo L6). An archive game replays a past day's pair. It is stored as a daily
+    # game with this mark, so no table needs rebuilding for a new mode; boards, streaks and rarity leave
+    # marked games out. One game per player and day still holds: a day played live can't be replayed.
+    """
+ALTER TABLE games ADD COLUMN archive INTEGER NOT NULL DEFAULT 0 CHECK (archive IN (0,1));
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

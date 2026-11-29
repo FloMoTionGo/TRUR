@@ -2,7 +2,9 @@
 // Then the leaderboards (screen 4). All text goes in with textContent (S8).
 
 import { api, ApiError } from "./api.js";
+import { forgetCode } from "./recovery.js";
 import { popScreen, pushScreen, showScreen } from "./screens.js";
+import { loadStats, renderStats } from "./stats.js";
 
 const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
 const list = byTestId("answers-list");
@@ -17,8 +19,12 @@ const DAY_MS = 86_400_000;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const playBox = byTestId("answers-play");
+
 let day = null;      // the date on screen, YYYY-MM-DD
 let lastDay = null;  // the latest day whose answers are out
+let playDay = null;  // (iso) => starts that day's archive game; given by the game screen
+let shown = null;    // (iso, answers) => told when the player chose to see a day's answers
 
 export const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -28,8 +34,14 @@ export function dayLabel(iso, withYear = false) {
   return withYear ? `${label} ${d.getUTCFullYear()}` : label;
 }
 
-async function load(iso) {
+// A day the player has no game on, or an archive game still open, gets the choice first (L6): play it,
+// or see the answers. Only `reveal` fetches the answers then; the summary holds none.
+async function load(iso, reveal = false) {
   try {
+    if (!reveal) {
+      const summary = await api.daySummary(iso);
+      if (summary.game === null || summary.game === "open") return { kind: "unplayed", data: summary };
+    }
     return { kind: "ok", data: await api.answers(iso) };
   } catch (err) {
     if (err instanceof ApiError && err.code === "day_not_over") return { kind: "hidden" };
@@ -39,7 +51,9 @@ async function load(iso) {
 }
 
 // Opens on the game's own day once it's over, else on the day before.
-export async function showAnswers(gameDay, back) {
+export async function showAnswers(gameDay, back, play, onShown) {
+  playDay = play;
+  shown = onShown;
   lastDay = gameDay;
   let result = await load(gameDay);
   if (result.kind === "hidden") {
@@ -57,6 +71,20 @@ function render(iso, result) {
   next.disabled = iso >= lastDay;
   list.replaceChildren();
   you.hidden = true;
+  playBox.hidden = result.kind !== "unplayed";
+  list.hidden = result.kind === "unplayed";
+  if (result.kind === "unplayed") {
+    const s = result.data;
+    meta.textContent = `${s.word1} × ${s.word2} · ${s.total_words} words`;
+    legend.hidden = true;
+    empty.hidden = true;
+    const open = s.game === "open";
+    byTestId("answers-play-text").textContent = open
+      ? "You’re replaying this day. Go on, or see its answers."
+      : "You didn’t play this day. Play it now, or see its answers.";
+    byTestId("answers-play-go").textContent = open ? "Go on playing" : "Play this day";
+    return;
+  }
   if (result.kind !== "ok") {
     meta.textContent = "";
     legend.hidden = true;
@@ -72,6 +100,10 @@ function render(iso, result) {
   const total = answers.words.reduce((sum, w) => sum + w.points, 0);
   meta.textContent = `${answers.word1} × ${answers.word2} · ${answers.total_words} words · ${total} points`;
   legend.hidden = false;
+  // How rare each word was (L5): sent only for a day with enough players, as a bar under the word.
+  const rated = typeof answers.players === "number";
+  byTestId("answers-shares").hidden = !rated;
+  if (rated) byTestId("answers-players").textContent = `share of the day’s ${answers.players} players`;
   empty.hidden = true;
   list.replaceChildren(...answers.words.map((w) => {
     const li = document.createElement("li");
@@ -81,6 +113,15 @@ function render(iso, result) {
     points.textContent = String(w.points);
     li.dataset.mine = String(mine.has(w.word));
     li.append(word, points);
+    if (rated) {
+      const told = document.createElement("span"); // the bar's text equivalent
+      told.className = "sr-only";
+      told.textContent = `, found by ${w.share} percent`;
+      li.append(told);
+      li.dataset.share = String(w.share);
+      li.style.setProperty("--share", String(w.share / 100));
+      li.title = `Found by ${w.share} % of players`;
+    }
     return li;
   }));
   if (answers.found) {
@@ -95,11 +136,18 @@ async function go(step) {
   render(iso, await load(iso));
 }
 
+byTestId("answers-show").addEventListener("click", async () => {
+  const result = await load(day, true);
+  render(day, result);
+  if (result.kind === "ok" && shown) shown(day, result.data); // the server has ended an archive game on that day
+});
+byTestId("answers-play-go").addEventListener("click", () => { if (playDay) playDay(day); });
 prev.addEventListener("click", () => go(-1));
 next.addEventListener("click", () => { if (day < lastDay) go(1); });
 byTestId("answers-back").addEventListener("click", popScreen);
 
-// --- leaderboards (docs/plan.md, screen 4): monthly per mode and one day's daily board ---
+// --- leaderboards (docs/plan.md, screen 4): monthly per mode and one day's daily board; the last tab is
+// the player's own daily record (js/stats.js) ---
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"];
@@ -107,6 +155,7 @@ const BOARDS = {
   free: { hint: "Best single game", daily: false, fetch: (month) => api.monthlyBoard("free", month) },
   daily: { hint: "Best daily game", daily: false, fetch: (month) => api.monthlyBoard("daily", month) },
   today: { hint: "One game per player", daily: true, fetch: (iso) => api.dailyBoard(iso) },
+  you: { own: true, fetch: loadStats }, // null when it can't be loaded; renderStats says so
 };
 const tabs = [...document.querySelectorAll('#screen-boards [role="tab"]')];
 const table = document.getElementById("boards-table");
@@ -114,6 +163,8 @@ const rows = byTestId("boards-rows");
 const boardEmpty = byTestId("boards-empty");
 const boardPrev = byTestId("boards-prev");
 const boardNext = byTestId("boards-next");
+const ownPanel = document.getElementById("boards-you");
+const boardParts = [document.querySelector(".boards-top"), document.querySelector(".boards-scroll")];
 
 // month is shared by both monthly tabs; null asks the server for the current month / today (UTC)
 const board = { tab: "free", month: null, day: null, lastMonth: null, lastDay: null, me: null, request: 0 };
@@ -158,6 +209,11 @@ function renderBoard(spec, data, message) {
     tab.setAttribute("aria-selected", String(on));
     tab.tabIndex = on ? 0 : -1;
   }
+  const own = Boolean(spec.own);
+  ownPanel.hidden = !own;
+  for (const part of boardParts) part.hidden = own;
+  if (own) return renderStats(byTestId("stats-you"), data);
+  forgetCode(); // a recovery code is shown once: it goes when the "You" tab is left
   byTestId("boards-hint").textContent = spec.hint;
   if (data && spec.daily) {
     board.day = data.date;

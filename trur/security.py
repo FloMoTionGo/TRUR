@@ -113,8 +113,19 @@ class InternalErrors:
             await send_error(send, 500, "internal_error", "Something went wrong.")
 
 
+# Caching for the static files (todo B5). Without a Cache-Control a browser guesses how long a file stays
+# fresh from its Last-Modified date, so after a deploy a returning player could run an old script against
+# the new page. The page, scripts, stylesheet and images are revalidated on every load: the ETag makes
+# that a 304 with no body. The font never changes under its name, so it is kept for a year; a new font
+# file needs a new name.
+STATIC_REVALIDATE = b"no-cache"
+STATIC_FOREVER = b"public, max-age=31536000, immutable"
+FOREVER_PREFIX = "/fonts/"
+
+
 class SecurityHeaders:
-    """CSP, nosniff, no referrer and optional HSTS on every response; no-store on the API (S12)."""
+    """CSP, nosniff, no referrer and optional HSTS on every response; no-store on the API (S12); and
+    Cache-Control for everything else that is served (B5)."""
 
     def __init__(self, app: ASGIApp, hsts: bool) -> None:
         self.app = app
@@ -131,14 +142,20 @@ class SecurityHeaders:
             await self.app(scope, receive, send)
             return
         added = list(self.headers)
-        if scope["path"].startswith("/api/"):
+        path = scope["path"]
+        if path.startswith("/api/"):
             added.append((b"cache-control", b"no-store"))
         names = {name for name, _ in added}
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 kept = [(k, v) for k, v in message.get("headers", []) if k.lower() not in names]
-                message = {**message, "headers": kept + added}
+                extra = added
+                if not path.startswith("/api/") and message["status"] in (200, 304):  # never an error page
+                    forever = path.startswith(FOREVER_PREFIX)
+                    extra = [*added, (b"cache-control", STATIC_FOREVER if forever else STATIC_REVALIDATE)]
+                    kept = [(k, v) for k, v in kept if k.lower() != b"cache-control"]
+                message = {**message, "headers": kept + extra}
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

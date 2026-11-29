@@ -13,7 +13,7 @@ import re
 import sqlite3
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from typing import Annotated, Literal
 
@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Receive, Scope, Send
 
-from trur import auth, daily, db, games, match, rankings
+from trur import auth, daily, db, games, match, rankings, stats
 from trur.config import Settings
 from trur.errors import ApiError
 from trur.lobby import TERMINAL, Item, Lobby, public_results
@@ -108,11 +108,21 @@ class NewUser(Strict):
     nickname: str
 
 
+class Recovery(Strict):
+    """A nickname and its recovery code. Both are capped well above any real value, and checked by auth.recover."""
+
+    nickname: Annotated[str, Field(max_length=64)]
+    code: Annotated[str, Field(max_length=128)]
+
+
 GameMode = Literal["free", "daily"]
 
 
 class NewGame(Strict):
-    mode: GameMode
+    """`date` only with mode "archive": the past day to replay (todo L6)."""
+
+    mode: Literal["free", "daily", "archive"]
+    date: Annotated[str | None, Field(max_length=10)] = None
 
 
 Coord = Annotated[int, Field(ge=0, le=9)]
@@ -185,10 +195,44 @@ def register(
     # Counted only for valid nicknames, so typos don't use up the hour; a taken nickname still counts.
     limiter.check(f"players:{client_ip(request, s.trust_fly_client_ip)}", s.rl_new_players_per_ip_hour, 3600)
     token = auth.create_user(conn, nickname, now)
+    _set_player_cookie(response, token, s)
+    return {"nickname": nickname}
+
+
+def _set_player_cookie(response: Response, token: str, s: Settings) -> None:
     response.set_cookie(
         auth.COOKIE, token, max_age=auth.COOKIE_MAX_AGE, path="/",
         secure=s.cookie_secure, httponly=True, samesite="lax",
     )
+
+
+@router.post("/api/users/me/recovery", dependencies=POST)
+def new_recovery_code(
+    body: EndGame, conn: Conn, s: Cfg, player: Player, limiter: Limiter,
+    blocklist: Annotated[frozenset[str], Depends(get_blocklist)],
+) -> dict:
+    """A new recovery code for the caller, shown this once. It replaces the old one (todo B1)."""
+    limiter.check(f"recovery-code:{player['id']}", s.rl_recovery_codes_per_player_hour, 3600)
+    return {"code": auth.set_recovery_code(conn, player["id"], blocklist)}
+
+
+@router.post("/api/users/recover", dependencies=POST)
+def recover(body: Recovery, request: Request, response: Response, conn: Conn, s: Cfg, now: Now, limiter: Limiter) -> dict:
+    """Make this browser the player a nickname and recovery code belong to.
+
+    A browser that already has a player is refused before the code is looked at, as registering is.
+    Every try counts against the IP and against the nickname tried, right or wrong, and the answer for
+    an unknown nickname, a player without a code and a wrong code is the same 403.
+    """
+    if auth.user_for_token(conn, request.cookies.get(auth.COOKIE)) is not None:
+        raise ApiError(409, "already_registered", "This browser already has a player.")
+    limiter.check(f"recover:{client_ip(request, s.trust_fly_client_ip)}", s.rl_recoveries_per_ip_hour, 3600)
+    limiter.check(f"recover-nick:{auth.fold_nickname(body.nickname)}", s.rl_recoveries_per_nickname_hour, 3600)
+    found = auth.recover(conn, body.nickname, body.code, now)
+    if found is None:
+        raise ApiError(403, "recovery_failed", "That nickname and code don't match.")
+    token, nickname = found
+    _set_player_cookie(response, token, s)
     return {"nickname": nickname}
 
 
@@ -201,8 +245,13 @@ def me(player: Player) -> dict:
 def new_game(
     body: NewGame, response: Response, conn: Conn, s: Cfg, lex: Lex, rng: Rng, player: Player, now: Now, limiter: Limiter,
 ) -> dict:
+    if (body.mode == "archive") != (body.date is not None):
+        raise ApiError(422, "invalid_request", "A date goes with the archive mode, and only with it.")
     limiter.check(f"games:{player['id']}", s.rl_games_per_player_hour, 3600)
-    state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now)
+    if body.mode == "archive":
+        state, created = games.archive_game(conn, lex, s, player["id"], parse_day(body.date), now)
+    else:
+        state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now)
     response.status_code = 201 if created else 200
     return state
 
@@ -240,10 +289,20 @@ def parse_day(raw: str) -> date:
     raise ApiError(422, "invalid_request", "The date is not valid.")
 
 
+@router.get("/api/daily/{day}")
+def day_summary(day: str, request: Request, conn: Conn, lex: Lex, now: Now) -> dict:
+    """A past day without its answers, and whether the caller has a game on it (todo L6)."""
+    player = auth.user_for_token(conn, request.cookies.get(auth.COOKIE))  # optional
+    return daily.day_summary(conn, lex, player["id"] if player else None, parse_day(day), now.date())
+
+
 @router.get("/api/daily/{day}/answers")
 def answers(day: str, request: Request, conn: Conn, lex: Lex, now: Now) -> dict:
     player = auth.user_for_token(conn, request.cookies.get(auth.COOKIE))  # optional: adds the caller's finds
-    return daily.daily_answers(conn, lex, player["id"] if player else None, parse_day(day), now.date())
+    return daily.daily_answers(
+        conn, lex, player["id"] if player else None, parse_day(day), now.date(),
+        request.app.state.rarity, request.app.state.settings.rarity_min_players, db.iso(now),
+    )
 
 
 _MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
@@ -285,6 +344,18 @@ def daily_board(
     when = now.date() if day is None else parse_day(day)
     games.sweep_abandoned(conn, lex, s, now)
     return {"date": when.isoformat(), "entries": rankings.daily_board(conn_ro, when, s.board_limit)}
+
+
+@router.get("/api/users/me/stats")
+def my_stats(request: Request, player: Player, conn_ro: ConnRo, s: Cfg, now: Now) -> dict:
+    """The caller's own daily record. Like every route it takes no user id, so it can't show another's (S2).
+
+    `server_time` lets the page count down to the next daily without trusting the device's clock.
+    """
+    today = now.date()
+    since = today - timedelta(days=stats.RECENT_DAYS - 1)  # the days the panel shows
+    rarest = daily.rarest_found(conn_ro, request.app.state.rarity, player["id"], today, since, s.rarity_min_players)
+    return {**stats.daily_stats(conn_ro, player["id"], today), "rarest": rarest, "server_time": db.iso(now)}
 
 
 @router.post("/api/events", status_code=204, dependencies=POST)

@@ -56,7 +56,7 @@ def test_migrate_sets_version_wal_and_strict_tables(tmp_path: Path) -> None:
         tables = {r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert tables == {
             "users", "daily_challenges", "games", "submissions", "rankings", "events", "words", "meta",
-            "matches", "match_players", "match_votes", "match_submissions",
+            "matches", "match_players", "match_votes", "match_submissions", "user_tokens",
         }
         assert all("STRICT" in r[0] for r in raw.execute("SELECT sql FROM sqlite_master WHERE type = 'table'"))
     finally:
@@ -188,3 +188,25 @@ def test_purge_events_retention_boundary(conn: sqlite3.Connection) -> None:
     assert db.purge_events(conn, cutoff) == 2
     left = [r[0] for r in conn.execute("SELECT created_at FROM events ORDER BY created_at")]
     assert left == [db.iso(cutoff + timedelta(seconds=1)), db.iso(NOW)]
+
+
+def test_migration_3_adds_total_points_and_keeps_old_games(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fixture DB built at user_version 2 with a game in it: the game stays, without a points total."""
+    path = tmp_path / "v2.db"
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:2])
+    db.migrate(path)
+    raw = sqlite3.connect(path)
+    raw.execute("INSERT INTO users (id, token_hash, nickname, nickname_key, created_at) VALUES ('u1','h','N','n','t')")
+    raw.execute("INSERT INTO games (id, user_id, mode, word1, word2, total_words, started_at) VALUES ('g1','u1','free','GARDEN','SUMMER',9,'t')")
+    raw.commit()
+    raw.close()
+    monkeypatch.undo()
+
+    db.migrate(path)
+    raw = sqlite3.connect(path)
+    try:
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS) >= 3
+        assert raw.execute("SELECT id, total_words, total_points FROM games").fetchall() == [("g1", 9, None)]
+        assert raw.execute("PRAGMA foreign_key_check").fetchall() == []
+    finally:
+        raw.close()

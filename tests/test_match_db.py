@@ -76,7 +76,7 @@ def test_migration_2_applies_on_a_version_1_db(tmp_path: Path, monkeypatch: pyte
     db.migrate(path)
     raw = sqlite3.connect(path)
     try:
-        assert raw.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert raw.execute("PRAGMA user_version").fetchone()[0] == len(db.MIGRATIONS)  # 2 and every later one
         assert raw.execute("SELECT user_id, type, match_id FROM events").fetchall() == [("u1", "game_started", None)]
         new = ("matches", "match_players", "match_votes", "match_submissions")
         sql = dict(raw.execute(f"SELECT name, sql FROM sqlite_master WHERE name IN {new}"))

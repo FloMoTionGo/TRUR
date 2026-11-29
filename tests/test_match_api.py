@@ -19,7 +19,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.conftest import FakeClock, LiveServer
+from tests.conftest import FakeClock, LiveServer, run_async
 from tests.test_games import live_player, rows
 from tests.test_lobby import END, GARDEN, drain, drive
 from tests.test_match import make_match, tiles
@@ -518,7 +518,7 @@ def test_two_clients_play_a_full_match(live_match_server: LiveServer, db_path: P
             fetched = [(await t.http.get(f"{M}/{t.match_id}/results", headers=h)).json() for h in headers.values()]
             return [*ends.values(), *fetched]
 
-    results = asyncio.run(scenario())
+    results = run_async(scenario())
     assert all(r == results[0] for r in results)
     assert [(p["nickname"], p["score"], p["word_score"], p["showcase"]) for p in results[0]["players"]] == [
         ("Alice", 9, 4, {"word": "RUNS", "votes": 5, "bonus": 5}),
@@ -542,7 +542,7 @@ def test_parallel_identical_submits_score_once(live_match_server: LiveServer, db
             t.clock.advance(END)
             return (await t.until("end"))["Alice"]
 
-    res = asyncio.run(scenario())
+    res = run_async(scenario())
     assert [w for p in res["players"] for w in p["words"]] == [{"word": "GEAR", "points": 4}]
     server.stop()
     assert rows(db_path, "SELECT word, is_valid FROM match_submissions") == [("GEAR", 1)]
@@ -559,7 +559,7 @@ def test_two_players_racing_for_the_same_word(live_match_server: LiveServer) -> 
             t.clock.advance(END)
             return (await t.until("end"))["Alice"]
 
-    res = asyncio.run(scenario())
+    res = run_async(scenario())
     assert sorted(w["points"] for p in res["players"] for w in p["words"]) == [2, 4]  # the second finder pays
     assert (res["pct"][4][0], res["pct"][5][1]) == (25, 25)  # GE and AR, halved twice
 
@@ -583,7 +583,7 @@ def test_parallel_identical_ballots_count_once(live_match_server: LiveServer, db
             assert (await t.post("Bob", "vote", {"ranking": [runs["id"]]})).status_code == 204
             await t.until("end")
 
-    asyncio.run(scenario())
+    run_async(scenario())
     server.stop()
     assert rows(db_path, "SELECT COUNT(*), COUNT(DISTINCT voter_id) FROM match_votes") == [(2, 2)]
 
@@ -625,7 +625,7 @@ def test_the_stream_starts_with_a_snapshot_is_replaced_and_keeps_alive(live_matc
                 assert (await http.post(f"{M}/queue/leave", json={}, headers=alice)).status_code == 204
                 assert await again.next() is None  # leaving ends the stream without an event
 
-    asyncio.run(scenario())
+    run_async(scenario())
 
 
 def test_shutdown_cuts_open_streams_and_finishes_a_pending_save(
@@ -654,6 +654,6 @@ def test_shutdown_cuts_open_streams_and_finishes_a_pending_save(
                 await asyncio.to_thread(server.stop)
                 return time.monotonic() - began
 
-    assert asyncio.run(scenario()) < 4  # 2 s for the streams, then up to 2 s for pending saves
+    assert run_async(scenario()) < 4  # 2 s for the streams, then up to 2 s for pending saves
     assert rows(db_path, "SELECT word1, word2 FROM matches") == [("GARDEN", "SUMMER")]
     assert server.app.state.lobby.rooms == {}  # the ticker saw the save through, so the lifespan waited for it

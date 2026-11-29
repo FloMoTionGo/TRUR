@@ -41,6 +41,14 @@ A browser word game. Two source words make a grid of letter pairs. The player cl
 | Database | **SQLite.** Locally it's a file in `./var`, which git ignores. On Fly.io it's a file on a 1 GB volume, backed up by Fly's daily snapshots |
 | Security | The fixes from the [Security audit](#security-audit) are part of the build steps |
 | Implementation | Module layout, API contract and schema in [architecture.md](architecture.md); tests in [test-strategy.md](test-strategy.md) |
+| Daily streak | **A day counts once at least one word is found** (owner, 2026-11-28). Starting the daily isn't enough, and a win isn't needed: a win-only streak would break on hard pairs. Wins are counted separately. The rule is one function, `stats.counts_as_played` |
+| Streaks and lost cookies | **Ship the streak first** (owner, 2026-11-28). A streak is lost with the cookie until the recovery code (todo B1) is built |
+| Daily archive | **A past day can be replayed once, if it wasn't played live** (built 2026-11-29, not yet confirmed by the owner). Past answers shows the choice "Play this day" or "Show the answers" before any answer. An archive game is stored as a daily game with `archive = 1`, so no table is rebuilt for a new mode; every board, streak and rarity query leaves it out. One archive game at a time; it closes at midnight UTC of the day it was started, and at once when the player opens that day's answers. A reload doesn't resume it: Past answers leads back to it |
+| How rare a word was | **Shown from 5 players a day** (`RARITY_MIN_PLAYERS`; built 2026-11-29, the number is the owner's to change). A day's players are the visible players with an unflagged daily game and at least one word found. A day is counted once and kept in memory, so a flag or a hidden player set afterwards shows after the next restart. "Rarest find" in the statistics looks at the 30 days the panel shows |
+| Recovery code | **Nickname plus a code of four made-up words** (built 2026-11-28, not yet confirmed by the owner). The task said "four short words"; made-up ones need no word list and can't change with the dictionary. The nickname is asked for as well, so the code can be stored salted and slow-hashed. A code works for any number of browsers until a new one replaces it, and recovering never signs another browser out. A browser that already has a player is refused |
+| Ranks inside one grid | **Apprentice, Builder, Crafter, Architect, Master at 5, 15, 30, 50 and 70 % of the grid's points** (built 2026-11-28 as a first proposal; names and shares are the owner's to change, in `games.RANKS`). A share is rounded up to whole points. Reaching a rank lights up the rank block and, on phones, names the rank in the Found button's flash; there is no popup, because one would cover the action area on phones after almost every first word |
+| Where "How to play" opens | **A "?" button in the game's action area, left of End** (built 2026-11-28, not yet confirmed by the owner). The task asked for a header button; the header has no room for one on phones, for the same reason as the statistics button below |
+| Where the statistics open | **A "You" tab in the leaderboards, and a block on the daily game-over screen** (built 2026-11-28, not yet confirmed by the owner). The task asked for a header button of its own. On phones the header's first row has 18 px left at 320 px and 17 px at 400 px, and a 44 px button would cost the wordmark below 440 px (mobile.md P4.3) and the logo below 360 px. The streak shows as a badge on the leaderboards button from 2 days on |
 | Multiplayer | **Public quick-match for 2–6 players**, 3 minutes on one shared board. Each use of a tile halves its value for everyone, and scores stay hidden until the end. Each player can set one unchecked **showcase word**; after play, a vote on creativity (up to 60 s) adds a bonus of up to 5 points. Rules, design and build steps in [multiplayer.md](multiplayer.md). It's built **after go-live** (step 8) |
 | Hosting | **Fly.io app `trur`** in Frankfurt (`fra`), separate from GoCalypse. It **stops when idle** and **goes live at the end** of the solo build (step 7); multiplayer follows after go-live |
 
@@ -149,7 +157,7 @@ On desktop, all of it fits a fixed **640×640 px** game area; phones get their o
   - **source words as orange tiles** (owner, 2026-10-14, from [Source Word Tiles](https://claude.ai/artifact/MHdFHCkeWe54sckt2DufPn); built 2026-10-15): each letter of the two source words sits on its own orange tile, bold, at 150 % (21 px on desktop in a 30 px head, 18 px in a 22 px head on phones). No frame and no shadow, so it stays apart from a selected tile. The logo keeps its plain head letters
   - olive headings and active states
   - light olive panels (`#EEF0E6`)
-  - Fonts: Space Grotesk for the interface, Space Mono for tiles and numbers, both self-hosted.
+  - Fonts: Fredoka for the interface, tiles and numbers, self-hosted as one variable file (since the "Toy Blocks" restyle, 2026-11-28; before that Space Grotesk and Space Mono).
 - **Light and dark, with a toggle** (owner, 2026-10-11):
   - Dark "Olive board": near-black olive ground (`#171A12`), the same olive tiles with white letters, dark olive panels (`#232819`).
   - In dark mode, tiles, selected tiles and orange buttons keep the 2 px border and the sharp offset shadow, in cream (`#F2EDE0`; shadow at 50 %).
@@ -241,11 +249,14 @@ Full request and response shapes, status codes and the error format are in [arch
 | --- | --- | --- |
 | POST | `/api/users` | `{nickname}` → sets the player cookie, returns `{nickname}` |
 | GET | `/api/users/me` | the player's nickname, or 401, which tells the frontend to show the nickname prompt |
+| POST | `/api/users/me/recovery` | a new recovery code for the player, shown once; it replaces the old one |
+| POST | `/api/users/recover` | `{nickname, code}` → sets the player cookie in this browser for that player |
+| GET | `/api/users/me/stats` | the player's own daily record: played, won, current and best streak, best score, longest word, the last 30 days; and the server's time, for the countdown to the next daily |
 | POST | `/api/games` | `{mode}` → `{game_id (UUID4), word1, word2, tries_left, total_words}`. For `daily`, it returns the player's existing game for today if there is one |
 | GET | `/api/games/current?mode=` | the player's open game, with found words, so a reload can resume it; `{"game": null}` if none |
 | POST | `/api/games/{id}/submit` | `{tiles:[[row,col],…]}` → `{status (accepted / duplicate / rejected), word, points, tries_left, found_count, won, game_over, missed_words (free play, once game_over)}` |
 | POST | `/api/games/{id}/end` | player ends the game → `{score, missed_words (free play only)}` |
-| GET | `/api/daily/{date}/answers` | full answer list for a past day; refused for today and later |
+| GET | `/api/daily/{date}/answers` | full answer list for a past day; refused for today and later. With 5 or more players that day, each word says what share of them found it |
 | POST | `/api/events` | batch of client-side events, e.g. tile clicks (at most 50). The server logs game start, submits and game end itself |
 | GET | `/api/rankings?mode=&month=` | monthly board: nickname, score, rank |
 | GET | `/api/rankings/daily?date=` | board for one daily challenge: nickname, score, rank |
@@ -276,6 +287,8 @@ Tables I'm adding because the requirements need them to work (see Assumptions):
   - `hidden` keeps the player off every board.
 - **games**: `id (UUID4), user_id, mode, daily_date, word1, word2, total_words, started_at, ended_at, wrong_count, score, won, flagged`.
   - `total_words` is stored at creation, so a dictionary change in a deploy can't shift a running game.
+  - `archive` (migration 5) marks a past day replayed. Such a game has mode `daily` and its day's `daily_date`, and counts on no board, in no streak and in no rarity share.
+  - `total_points` (migration 3) is stored the same way. The ranks inside one grid are shares of it; games from before have none and show no ranks.
   - The server needs it to enforce the 3-try rule, the one-daily-game rule (unique on `user_id` + `daily_date`) and the free-play limit.
   - `flagged` is set by the plausibility check.
   - It also gives a later time limit somewhere to live.

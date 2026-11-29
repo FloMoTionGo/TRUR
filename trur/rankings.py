@@ -19,7 +19,10 @@ class BoardRow(TypedDict):
 
 
 def periods(game: Mapping) -> list[str]:
-    """The boards a game counts on: free play its started_at month; daily its date's month and the date."""
+    """The boards a game counts on: free play its started_at month; daily its date's month and the date.
+    An archive game counts on none."""
+    if game["archive"]:
+        return []
     if game["mode"] == "daily":
         return [game["daily_date"][:7], game["daily_date"]]
     return [game["started_at"][:7]]
@@ -28,7 +31,7 @@ def periods(game: Mapping) -> list[str]:
 # A period is 'YYYY-MM' (monthly board) or 'YYYY-MM-DD' (daily board); neither form can match the other.
 _BEST = (
     "SELECT MAX(score) FROM games"
-    " WHERE user_id = ? AND mode = ? AND ended_at IS NOT NULL AND flagged = 0"
+    " WHERE user_id = ? AND mode = ? AND archive = 0 AND ended_at IS NOT NULL AND flagged = 0"
     " AND (daily_date = ? OR substr(COALESCE(daily_date, started_at), 1, 7) = ?)"
 )
 

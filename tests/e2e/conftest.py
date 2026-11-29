@@ -7,12 +7,17 @@ page.route, so these flows don't depend on the backend's state.
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import pytest
 from playwright.sync_api import ConsoleMessage, Page, Route
 
 from tests.e2e.devices import Device, selected
+from trur import games, stats
 from trur.solver import Lexicon, points, word_from_tiles
+
+
+TODAY = "2026-10-11"  # the FakeClock start (tests/conftest.py)
 
 
 def by_points(words) -> list[str]:
@@ -49,6 +54,17 @@ class FakeApi:
     words: list[str] | None = None   # the answers; None: the solver's answers for the pair
     nickname: str | None = "Tester"  # None: no player yet, so /api/users/me answers 401
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
+    day_game: str | None = "daily"   # the player's game on a past day: "daily", "archive", "open" or None (not played)
+    match_view: dict | None = None   # the MatchView of a queue or match the player is in (docs/multiplayer.md §6.4)
+    match_results: dict | None = None  # the results of the match a "#match/<id>" link names
+    players: int | None = None       # a closed day's player count: the answers then carry a share per word
+    rarest: dict | None = None       # the statistics' rarest find
+    saved: tuple[str, str] | None = None  # (nickname, recovery code) of a player to bring back
+    ranked: bool = True              # False: a game from before ranks existed
+    past: dict[int, bool] = field(default_factory=dict)  # earlier dailies: days back -> won
+    best_score: int = 0              # of the earlier dailies
+    longest_word: str | None = None  # of the earlier dailies
+    server_time: str = "2026-10-11T12:00:00.000000Z"  # what the server's clock says, whatever the page's does
     calls: list[str] = field(default_factory=list)
 
     @property
@@ -57,13 +73,29 @@ class FakeApi:
 
     def state(self) -> dict:
         score = sum(points(w) for w in self.found)
-        missed = by_points(w for w in self.answers if w not in self.found) if self.over and self.mode == "free" else None
+        missed = by_points(w for w in self.answers if w not in self.found) if self.over and self.mode != "daily" else None
         return {
             "game_id": "00000000-0000-4000-8000-000000000001", "mode": self.mode, "daily_date": self.daily_date,
             "word1": self.word1, "word2": self.word2, "tries_left": self.tries,
             "total_words": len(self.answers), "found": [{"word": w, "points": points(w)} for w in self.found],
             "found_count": len(self.found), "score": score, "won": self.won, "game_over": self.over,
-            "missed_words": missed,
+            "missed_words": missed, "ranks": games.rank_thresholds(games.total_points(self.answers)) if self.ranked else None,
+        }
+
+    def stats(self) -> dict:
+        """The daily record as trur.stats builds it: the earlier days, and today once a daily word is found."""
+        today = date.fromisoformat(self.daily_date or TODAY)
+        won = {today - timedelta(days=back): w for back, w in self.past.items()}
+        mine = self.found if self.mode == "daily" else []
+        if mine:
+            won[today] = self.won
+        longest = min([*mine, *([self.longest_word] if self.longest_word else [])], key=lambda w: (-len(w), w), default=None)
+        recent = [today - timedelta(days=back) for back in range(stats.RECENT_DAYS - 1, -1, -1)]
+        return {
+            "played": len(won), "won": sum(won.values()), "server_time": self.server_time, "rarest": self.rarest,
+            "current_streak": stats.current_streak(won, today), "best_streak": stats.best_streak(won),
+            "best_score": max(self.best_score, sum(points(w) for w in mine)), "longest_word": longest,
+            "days": [{"date": d.isoformat(), "played": d in won, "won": won.get(d, False)} for d in recent],
         }
 
     def entries(self) -> list[dict]:
@@ -93,25 +125,57 @@ class FakeApi:
             if self.nickname is None:
                 return route.fulfill(status=401, json={"error": {"code": "not_authenticated", "message": "No player."}})
             return route.fulfill(json={"nickname": self.nickname})
+        if request.method == "POST" and path == "/api/users/me/recovery":
+            return route.fulfill(json={"code": "lodi-banu-kefa-tumo"})
+        if request.method == "POST" and path == "/api/users/recover":
+            body = json.loads(request.post_data)
+            if self.saved != (body["nickname"], body["code"]):
+                return route.fulfill(status=403, json={"error": {"code": "recovery_failed", "message": "That nickname and code don't match."}})
+            self.nickname = body["nickname"]
+            return route.fulfill(json={"nickname": self.nickname})
+        if request.method == "GET" and path == "/api/users/me/stats":
+            return route.fulfill(json=self.stats())
         if request.method == "POST" and path == "/api/users":
             self.nickname = json.loads(request.post_data)["nickname"]
             return route.fulfill(status=201, json={"nickname": self.nickname})
         if request.method == "GET" and path == "/api/games/current":
             return route.fulfill(json={"game": None})
         if request.method == "GET" and path == "/api/match/current":  # boot asks, to resume a match after a reload
-            return route.fulfill(json={"state": "idle", "queue": None, "match": None})
+            return route.fulfill(json=self.match_view or {"state": "idle", "queue": None, "match": None})
+        if request.method == "GET" and path == "/api/match/stream":
+            if self.match_view is None:
+                return route.fulfill(status=204)
+            # one snapshot, then the response ends; "retry" keeps EventSource from asking again for ten minutes
+            body = f"retry: 600000\nevent: snapshot\ndata: {json.dumps(self.match_view)}\n\n"
+            return route.fulfill(status=200, content_type="text/event-stream", body=body)
+        if request.method == "GET" and re.fullmatch(r"/api/match/[0-9a-f-]{36}/results", path) and self.match_results:
+            return route.fulfill(json=self.match_results)
         if request.method == "POST" and path == "/api/games":
+            body = json.loads(request.post_data)
+            if body["mode"] == "archive":  # a past day replayed: a fresh game on that date
+                self.mode, self.daily_date, self.found, self.tries, self.over, self.won = "archive", body["date"], [], 3, False, False
+                self.day_game = "open"
             return route.fulfill(status=201, json=self.state())
         if request.method == "POST" and path.endswith("/submit"):
             return route.fulfill(json=self.submit(json.loads(request.post_data)["tiles"]))
         if request.method == "POST" and path.endswith("/end"):
             self.over = True
             return route.fulfill(json=self.state())
+        if request.method == "GET" and (m := re.fullmatch(r"/api/daily/([\d-]+)", path)):
+            return route.fulfill(json={"date": m[1], "word1": self.word1, "word2": self.word2,
+                                       "total_words": len(self.answers), "game": self.day_game})
         if request.method == "GET" and (m := re.fullmatch(r"/api/daily/([\d-]+)/answers", path)):
+            if self.day_game == "open":  # seeing the answers ends an archive game
+                self.day_game, self.over = "archive", True
             words = [{"word": w, "points": points(w)} for w in by_points(self.answers)]
+            rated = {}
+            if self.players is not None:  # made-up shares: common short words, rare long ones
+                rated = {"players": self.players}
+                for i, w in enumerate(words):
+                    w["share"] = 100 if w["word"] in self.found else max(1, (i * 37 + 3 * len(w["word"])) % 97)
             return route.fulfill(json={
                 "date": m[1], "word1": self.word1, "word2": self.word2, "total_words": len(words), "words": words,
-                "found": list(self.found) if self.mode == "daily" else None,
+                "found": list(self.found) if self.mode != "free" else None, **rated,
             })
         if request.method == "GET" and path == "/api/rankings":
             return route.fulfill(json={"mode": "free", "month": "2026-10", "entries": self.entries()})
@@ -137,7 +201,7 @@ def watch_errors(page: Page) -> list[str]:
         # By design: a first visit has no player yet (401 on /me); past answers answer 403 before
         # midnight UTC and 404 for a day without a challenge, and the screen shows that as text.
         expected_401 = "status of 401" in msg.text and url.endswith("/api/users/me")
-        expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+/answers$", url)
+        expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+(/answers)?$", url)
         if msg.type == "error" and not expected_401 and not expected_answers:
             errors.append(msg.text)
 
@@ -178,6 +242,7 @@ def register(page: Page, nickname: str = "Tester") -> None:
     page.locator("#nick").fill(nickname)
     page.get_by_role("button", name="Play").click()
     page.locator('[data-testid="grid"] .tile').first.wait_for()
+    page.locator('[data-testid="help-done"]').click()  # a new player's first game opens with the rules (U1)
 
 
 @pytest.fixture

@@ -38,6 +38,10 @@ def daily(api: FakeApi, over: bool = False) -> None:
     """Today's daily, MEDICAL × CORRECT, won with DEMOCRATIC."""
     api.mode, api.daily_date, api.word1, api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
     api.found, api.won, api.over = ["DEMOCRATIC"], True, over
+    # earlier days: with today a streak of 4, the best 5; the header badge shows from 2
+    api.past = {1: False, 2: True, 3: False, 6: False, 7: True, 8: False, 9: False, 10: False, 14: False, 21: True}
+    api.best_score, api.longest_word = 41, "UNDEMOCRATIC"
+    api.rarest = {"word": "UNDEMOCRATIC", "share": 4, "date": "2026-10-09"}
 
 
 def over_free(api: FakeApi) -> None:
@@ -48,10 +52,79 @@ def over_free(api: FakeApi) -> None:
 def answers(api: FakeApi) -> None:
     daily(api, over=True)
     api.words = ["DEMOCRATIC", *long_words(39)]
+    api.players = 12
+
+
+def open_you(page: Page) -> None:
+    page.locator(SEL.format("boards-open")).click()
+    page.get_by_role("tab", name="You").click()
+
+
+def unplayed(api: FakeApi) -> None:
+    """Past answers for a day the player has no game on: the choice to play it comes first (L6)."""
+    answers(api)
+    api.day_game = None
 
 
 def nothing(_: object) -> None:
     pass
+
+
+# --- multiplayer (docs/multiplayer.md §8): each screen as the server's MatchView would bring it back after a reload ---
+
+MATCH_ID = "7b0c5a0e-3d2f-4c1e-9a77-1f6e2b9d8c40"
+MATCH_PLAYERS = ["Tester", "Mira", "Jonas", "Ada"]
+
+
+def match_view(state: str, **fields: object) -> dict:
+    view = {"match_id": MATCH_ID, "players": MATCH_PLAYERS, "starts_in_ms": None, "ends_in_ms": None, "word1": None,
+            "word2": None, "pct": None, "locked": [], "found": [], "showcase": None, "vote": None, **fields}
+    return {"state": state, "queue": None, "match": view}
+
+
+def queued(api: FakeApi) -> None:
+    api.match_view = {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 110_000}, "match": None}
+
+
+def match_found(api: FakeApi) -> None:
+    api.match_view = match_view("forming")
+
+
+def board(**fields: object) -> dict:
+    """GARDEN × SUMMER some way into a match: two words found, their tiles used, others worn down."""
+    pct = [[100] * 6 for _ in range(6)]
+    for (row, col), value in {(4, 0): 50, (5, 1): 50, (4, 5): 75, (5, 4): 25, (0, 2): 75, (2, 3): 50}.items():
+        pct[row][col] = value
+    return {"ends_in_ms": 150_000, "word1": "GARDEN", "word2": "SUMMER", "pct": pct, "locked": [[4, 0], [5, 1], [4, 3]],
+            "found": ["GEAR", "DEER"], "showcase": "GEAR", **fields}
+
+
+def running(api: FakeApi) -> None:
+    api.match_view = match_view("running", **board())
+
+
+def voting(api: FakeApi) -> None:
+    candidates = [{"id": "c1", "word": "NEARER"}, {"id": "c2", "word": "RERUNS"}, {"id": "c3", "word": "GENRES"}]
+    api.match_view = match_view("voting", **board(vote={"ends_in_ms": 25_000, "candidates": candidates, "voted": False}))
+
+
+def results(api: FakeApi) -> None:
+    def player(place: int, nickname: str, words: list[str], showcase: tuple[str, int, int] | None) -> dict:
+        word_score = sum((len(w) // 2) ** 2 for w in words)
+        bonus = showcase[2] if showcase else 0
+        return {"place": place, "nickname": nickname, "score": word_score + bonus, "word_score": word_score,
+                "showcase": {"word": showcase[0], "votes": showcase[1], "bonus": bonus} if showcase else None,
+                "words": [{"word": w, "points": (len(w) // 2) ** 2} for w in words]}
+    api.match_results = {
+        "match_id": MATCH_ID, "word1": "GARDEN", "word2": "SUMMER", "total_words": 9,
+        "players": [
+            player(1, "Mira", ["NEARER", "RERUNS", "DEER"], ("NEARER", 8, 6)),
+            player(2, "Tester", ["GEAR", "DEER"], ("GEAR", 5, 3)),
+            player(3, "Jonas", ["GENRES"], ("GENRES", 3, 1)),
+            player(4, "Ada", ["RUNE"], None),
+        ],
+        "missed_words": ["DEARER", "AMAM", "NEAR"],
+    }
 
 
 @dataclass(frozen=True)
@@ -60,6 +133,7 @@ class State:
     setup: Callable[[FakeApi], None] = nothing
     act: Callable[[Page], None] = nothing
     paused: bool = False                          # the page clock is stopped
+    path: str = "/"                               # what the page is opened with
 
 
 def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
@@ -70,20 +144,31 @@ def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
 
 STATES = {
     "nickname": State("#nick", setup=lambda api: setattr(api, "nickname", None)),
+    "recover": State("#recover-code", setup=lambda api: setattr(api, "nickname", None),
+                     act=lambda page: page.locator(SEL.format("recover-open")).click()),
     "game-6x6": State(".tile"),
     "selected": State('.tile[data-state="selected"]', act=lambda page: tap(page, GE, AR)),
     "rejected-toast": State(SEL.format("toast"), act=lambda page: submit_paused(page, *GSAS), paused=True),
     "duplicate-toast": State(SEL.format("toast"), setup=lambda api: api.found.append("GEAR"),
                              act=lambda page: submit_paused(page, GE, AR), paused=True),
+    "help": State(SEL.format("help-done"), act=lambda page: page.locator(SEL.format("help-open")).click()),
     "game-5x5": State(".tile", setup=shape("GREAT", "SUMMR")),
     "game-10x10": State(".tile", setup=shape("ABCDEFGHIJ", "KLMNOPQRST")),
     "daily-won": State(SEL.format("won"), setup=daily),
     "over-free": State(f'{SEL.format("missed")} li', setup=over_free),
-    "over-daily": State(SEL.format("over-answers-note"), setup=lambda api: daily(api, over=True)),
+    "over-daily": State(f'{SEL.format("stats-over")} [data-stat]', setup=lambda api: daily(api, over=True)),
     "answers": State(f'{SEL.format("answers-list")} li', setup=answers,
                      act=lambda page: page.locator(SEL.format("past-answers-over")).click()),
+    "answers-play": State(SEL.format("answers-play-go"), setup=unplayed,
+                          act=lambda page: page.locator(SEL.format("past-answers-over")).click()),
     "boards": State(f'{SEL.format("boards-rows")} tr', setup=lambda api: setattr(api, "board", long_board(25)),
                     act=lambda page: page.locator(SEL.format("boards-open")).click()),
+    "lobby-queue": State(SEL.format("lobby-cancel"), setup=queued),
+    "lobby-found": State(f'{SEL.format("lobby-players")} li', setup=match_found),
+    "match": State("#m-grid .tile", setup=running),
+    "vote": State(f'{SEL.format("vote-cands")} li', setup=voting),
+    "results": State(f'{SEL.format("res-players")} li', setup=results, path=f"/#match/{MATCH_ID}"),
+    "boards-you": State(f'{SEL.format("stats-you")} [data-stat]', setup=lambda api: daily(api, over=True), act=open_you),
 }
 
 
@@ -93,8 +178,11 @@ def reach(page: Page, base_url: str, lex: Lexicon, state: State) -> FakeApi:
     state.setup(api)
     page.route("**/api/**", api.handle)
     page.clock.install(time=NOW)
-    page.goto(base_url + "/")
+    page.goto(base_url + state.path)
     expect(page.locator("#screen-loading")).to_be_hidden()
+    solo = api.match_view is None and api.match_results is None  # a match screen never loads the solo game
+    if api.nickname is not None and solo:  # the streak badge comes with its own request: wait until it has landed
+        page.locator(f'{SEL.format("boards-open")}[data-streak]').wait_for(state="attached")
     state.act(page)
     page.locator(state.ready).first.wait_for()
     if state.paused:  # the page clock is stopped, so frames come from run_for

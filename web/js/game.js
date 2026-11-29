@@ -19,6 +19,7 @@ const preview = document.getElementById("preview");
 const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
 const submitButton = byTestId("submit");
 const clearButton = byTestId("clear");
+const removeButton = byTestId("remove-last");
 
 const rankBox = byTestId("rank");
 const rankBar = byTestId("rank-bar");
@@ -201,6 +202,7 @@ function render() {
 
   submitButton.disabled = busy || game.game_over || selection.length < 2;
   clearButton.disabled = busy || selection.length === 0;
+  removeButton.disabled = busy || game.game_over || selection.length === 0;
 
   const won = byTestId("won");
   won.hidden = !isWon() || wonDismissed;
@@ -386,7 +388,34 @@ submitButton.addEventListener("click", async () => {
   else if (cheer) burst(cheer());
 });
 
-byTestId("end").addEventListener("click", async () => {
+// ⌫ on phones (P10, mobile.md §6.3): takes the last tile off, as tapping it again would, and as Backspace does.
+removeButton.addEventListener("click", () => {
+  if (busy || !game || game.game_over || selection.length === 0) return;
+  toggle(...selection[selection.length - 1]);
+});
+
+// On phones End sits a thumb's width from Clear, so it asks first: Keep playing has the focus, and Escape,
+// the back gesture or a tap beside the dialog keep the game. On desktop End ends at once, as it always did.
+const endConfirm = document.getElementById("end-confirm");
+const endButton = byTestId("end");
+endButton.addEventListener("click", () => {
+  if (busy || !game || game.game_over) return;
+  if (!phone.matches) return endGame();
+  byTestId("end-confirm-text").textContent = game.mode === "daily"
+    ? "You can’t play today’s challenge again."
+    : "Your score so far counts.";
+  endConfirm.returnValue = "";
+  endConfirm.showModal();
+});
+endConfirm.addEventListener("click", (event) => { if (event.target === endConfirm) endConfirm.close(""); });
+byTestId("end-keep").addEventListener("click", () => endConfirm.close(""));
+byTestId("end-go").addEventListener("click", () => endConfirm.close("end"));
+endConfirm.addEventListener("close", () => {
+  if (endConfirm.returnValue === "end") return endGame();
+  endButton.focus(); // iOS doesn't return the focus to a tapped button by itself
+});
+
+async function endGame() {
   if (busy || !game || game.game_over) return;
   busy = true;
   render();
@@ -403,7 +432,7 @@ byTestId("end").addEventListener("click", async () => {
     render();
   }
   showGameOver();
-});
+}
 
 byTestId("new-game").addEventListener("click", async () => {
   try {

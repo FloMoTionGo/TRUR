@@ -733,6 +733,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     press(phone.locator(SEL.format("submit")))
     expect(phone.locator(SEL.format("score"))).to_have_text("4")
     press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))  # phones ask first (P10)
     expect(phone.locator(SEL.format("over-reason"))).to_have_text("You ended the game · GARDEN × SUMMER")
 
     press(phone.locator(SEL.format("mode-daily")))
@@ -743,6 +744,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     expect(phone.locator(SEL.format("won"))).to_be_visible()
     assert l4(snapshot(phone)) == []
     press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))  # phones ask first (P10)
     expect(phone.locator(SEL.format("over-score"))).to_have_text("25")
 
 
@@ -962,3 +964,83 @@ def test_b1_the_recovery_form_fits_down_to_320_px(phone: Page, live_server, lex:
             assert left >= 0 and right <= width, (name, width)
         send = s["named"]["send"]["rect"]
         assert send[3] - send[1] >= 44 - 0.5
+
+
+# --- P10: the End confirm and remove-last (mobile.md §6.3) ---
+
+NE = (4, 5)
+
+
+def test_p10_1_end_asks_first_on_phones(phone: Page, live_server, lex: Lexicon) -> None:
+    api = open_page(phone, live_server, lex)
+    end, dialog = phone.locator(SEL.format("end")), phone.locator("#end-confirm")
+    press(end)
+    expect(dialog).to_be_visible()
+    expect(phone.locator(SEL.format("end-keep"))).to_be_focused()
+    expect(phone.locator(SEL.format("end-confirm-text"))).to_have_text("Your score so far counts.")
+    assert not any(call.endswith("/end") for call in api.calls)
+    press(phone.locator(SEL.format("end-keep")))
+    expect(dialog).to_be_hidden()
+    expect(end).to_be_focused()
+    press(end)
+    phone.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(end).to_be_focused()
+    assert not any(call.endswith("/end") for call in api.calls)
+    press(end)
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator("#screen-over")).to_be_visible()
+    assert sum(call.endswith("/end") for call in api.calls) == 1
+
+
+def test_p10_1_a_daily_says_it_cant_be_played_again(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex, mode="daily", daily_date="2026-10-11", word1="MEDICAL", word2="CORRECT")
+    press(phone.locator(SEL.format("end")))
+    expect(phone.locator(SEL.format("end-confirm-text"))).to_have_text("You can’t play today’s challenge again.")
+
+
+def test_p10_1_desktop_ends_at_once(page: Page, live_server, fake_api) -> None:
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.goto(live_server.base_url + "/")
+    page.locator(".tile").first.wait_for()
+    page.locator(SEL.format("end")).click()
+    expect(page.locator("#screen-over")).to_be_visible()
+    expect(page.locator("#end-confirm")).to_be_hidden()
+    expect(page.locator(SEL.format("remove-last"))).to_be_hidden()  # P10.2: desktop has no ⌫ button
+
+
+def test_p10_2_remove_last(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex)
+    remove = phone.locator(SEL.format("remove-last"))
+    expect(remove).to_be_disabled()
+    expect(remove).to_have_attribute("aria-label", "Remove last tile")
+    for rc in (GE, AR, NE):
+        press(tile(phone, *rc))
+    expect(phone.locator("#preview")).to_have_text("→ GEARNE")
+    snap = snapshot(phone)
+    assert l3(snap) == [] and l2(snap) == [] and l1(snap) == []
+    assert remove.bounding_box()["height"] >= 44 and remove.bounding_box()["width"] >= 44
+    press(remove)
+    expect(phone.locator("#preview")).to_have_text("→ GEAR")
+    assert selected_tiles(phone) == [GE, AR]
+    phone.keyboard.press("Backspace")  # the key does the same
+    expect(phone.locator("#preview")).to_have_text("→ GE")
+    press(remove)
+    expect(remove).to_be_disabled()
+    # the three buttons of row B stay on one row under the preview and ⌫
+    tops = {name: phone.locator(SEL.format(name)).bounding_box()["y"] for name in ("help-open", "end", "clear", "submit", "remove-last")}
+    assert tops["help-open"] == tops["end"] == tops["clear"] == tops["submit"] > tops["remove-last"]
+
+
+def test_p10_2_backspace_keeps_out_of_dialogs_and_finished_games(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex)
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("end")))
+    phone.keyboard.press("Backspace")          # the confirm dialog is open
+    press(phone.locator(SEL.format("end-keep")))
+    assert selected_tiles(phone) == [GE, AR]
+    open_sheet(phone)
+    phone.keyboard.press("Backspace")          # the found sheet is open
+    phone.keyboard.press("Escape")
+    assert selected_tiles(phone) == [GE, AR]

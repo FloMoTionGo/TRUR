@@ -496,8 +496,8 @@ It can start any time after checkpoint H.
 **Description:** Apply the approved game-screen design, including the End confirm dialog on phones and the ⌫ remove-last button with the Backspace key (mobile.md §6.3), the won banner, and how long rejected toasts stay up on phones (mobile.md §6.5). The confirm reuses the dialog code from P5.
 **Acceptance criteria:**
 - [ ] The game screen matches the design by eye at the P9 sizes
-- [ ] TS P10.1–P10.2 pass, and the P1–P8 phone cases still pass
-- [ ] D1 and D3 pass (the ⌫ button is hidden on desktop, and End is unchanged there)
+- [x] TS P10.1–P10.2 pass, and the P1–P8 phone cases still pass (2026-11-29, built on the Toy Blocks look without a separate P9 design: ⌫ at the right end of the preview row, the End confirm with Keep playing focused; rejected toasts keep their 3.2 s, since the next tap dismisses them and the alert region repeats the text. The `tile_clicked` event of ⌫ is the tile toggle's own and has no case of its own)
+- [x] D1 and D3 pass (the ⌫ button is hidden on desktop, and End is unchanged there)
 **Dependencies:** P9 · **Files:** web/index.html, web/css/app.css, web/js/{game,sheet}.js · **Scope:** M
 
 ### P11: Game over and past answers on phones

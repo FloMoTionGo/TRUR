@@ -801,6 +801,8 @@ html:has(dialog[open]) { overflow: hidden; }
   box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
 }
 .legend-open { flex: none; padding: 0 14px; font-size: 14px; }
+.remove-last { display: none; } /* phones only (P10): desktop has Backspace and a click on the tile */
+.end-confirm { width: min(360px, calc(100% - 24px)); }
 /* a match's row holds four buttons with it: the well gives way and its hint is cut with an ellipsis */
 #screen-match .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 1 0; }
 #screen-match .solution:has(.legend-open:not([hidden])) .preview[data-empty="true"] { overflow: hidden; text-overflow: ellipsis; }
@@ -1020,7 +1022,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
     box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
   }
   /* the Legend button shares the first row with the word well; the other buttons keep the second */
-  .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 0 50% !important; }
+  #screen-match .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 0 50%; }
   .solution .legend-open { min-height: 40px; }
   /* press feedback moves only the drawn tile: moving the button would let a press near its edge end on
      the neighbour, and the browser then fires no click at all */
@@ -1052,7 +1054,14 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
     padding: 8px 12px max(8px, env(safe-area-inset-bottom));
     gap: 8px;
   }
-  #screen-game .solution-word { flex: 1 0 100%; height: auto; min-height: 40px; padding: 4px 12px; }
+  /* row A: the preview, then ⌫ at its right end (and Legend in a game with hints) */
+  #screen-game .solution-word { flex: 1 0 calc(100% - 56px); height: auto; min-height: 44px; padding: 4px 12px; }
+  #screen-game .remove-last { display: flex; flex: none; width: 48px; height: 44px; border-radius: 14px; }
+  #screen-game .remove-last:disabled { opacity: .45; }
+  #screen-game .remove-last svg { width: 22px; height: 22px; }
+  /* the preview's basis leaves room for exactly what shares row A, so row B starts with the help button */
+  #screen-game .solution:has(.legend-open:not([hidden])) .solution-word { flex-basis: calc(100% - 56px - 84px); }
+  #screen-game .legend-open { width: 76px; padding: 0; min-height: 44px; }
   #screen-game #chips { display: none; }
   #screen-game .preview { margin-left: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
   #screen-game .solution .button { min-height: 48px; }

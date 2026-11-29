@@ -127,6 +127,9 @@
         <span id="chips"></span>
         <span class="preview" id="preview" data-empty="true">Click or type tiles to build a word</span>
       </div>
+      <button type="button" class="icon-button remove-last" data-testid="remove-last" aria-label="Remove last tile" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1zM17 9.5l-5 5M12 9.5l5 5"/></svg>
+      </button>
       <button type="button" class="button legend-open" data-testid="legend-open" data-legend-open aria-haspopup="dialog" hidden>Legend</button>
       <button type="button" class="icon-button help-open" data-testid="help-open" aria-label="How to play" aria-haspopup="dialog">?</button>
       <button type="button" class="button" data-testid="end">End</button>
@@ -389,6 +392,14 @@
     <button type="button" class="sheet-close" data-testid="sheet-close" aria-label="Close" autofocus>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
+  </div>
+</dialog>
+<dialog class="help end-confirm" id="end-confirm" aria-labelledby="end-confirm-title">
+  <h2 class="help-title" id="end-confirm-title">End this game?</h2>
+  <p class="help-daily" data-testid="end-confirm-text"></p>
+  <div class="hints-actions">
+    <button type="button" class="button button-primary" data-testid="end-keep" autofocus>Keep playing</button>
+    <button type="button" class="button" data-testid="end-go">End game</button>
   </div>
 </dialog>
 <dialog class="help hints" id="hints" aria-labelledby="hints-title">

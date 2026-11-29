@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import FakeApi, long_words, watch_errors
+from tests.e2e.conftest import FakeApi, long_board, long_words, watch_errors
 from tests.e2e.devices import BY_ID
 from tests.e2e.layout import l1, l2, l3, l4, l6, l7, l8, pitch, press, snapshot
 from tests.e2e.test_layout import BASELINES, GEOMETRY, decode_geometry
@@ -1093,3 +1093,65 @@ def test_p11_2_past_answers_with_120_words(phone: Page, live_server, lex: Lexico
     you, date = snap["named"]["you"]["rect"], snap["named"]["date"]["rect"]
     assert you[1] >= date[3] - 0.5                                   # the "you" badge is below the date
     assert you[0] >= -0.5 and you[2] <= phone_device.width + 0.5     # and inside the viewport
+
+
+# --- P12: leaderboards and nickname on phones (mobile.md §6.6) ---
+
+FULL_TAB_NAMES = ["Free · month", "Daily · month", "Today’s daily", "Friends", "You"]
+
+
+def test_p12_1_boards_with_50_rows_and_a_wide_nickname(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    board = [("W" * 16, 99), *long_board(49)]
+    open_page(phone, live_server, lex, board=board)
+    to_boards(phone)
+    expect(phone.locator(f'{SEL.format("boards-rows")} tr')).to_have_count(50)
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
+    tabs = phone.evaluate("""() => {
+      const list = document.querySelector('#screen-boards [role=tablist]').getBoundingClientRect();
+      const tabs = [...document.querySelectorAll('#screen-boards [role=tab]')];
+      const rects = tabs.map((t) => t.getBoundingClientRect());
+      const pad = parseFloat(getComputedStyle(document.querySelector('#screen-boards [role=tablist]')).paddingLeft);
+      return { widths: rects.map((r) => r.width), fills: Math.abs(rects[0].left - list.left - pad) <= 1 && Math.abs(list.right - rects.at(-1).right - pad) <= 1,
+               labels: tabs.map((t) => t.textContent.trim()), names: tabs.map((t) => t.getAttribute('aria-label')) };
+    }""")
+    assert max(tabs["widths"]) - min(tabs["widths"]) <= 1 and tabs["fills"]
+    hint = phone.locator(SEL.format("boards-hint")).bounding_box()
+    assert hint["x"] >= 0 and hint["x"] + hint["width"] <= phone_device.width + 0.5  # on its own line, not off the edge
+    assert tabs["names"] == FULL_TAB_NAMES  # the full name stays, and holds the visible label (WCAG 2.5.3)
+    if phone_device.width < 400:
+        assert tabs["labels"] == ["Free", "Daily", "Today", "Friends", "You"]
+    else:
+        assert tabs["labels"] == FULL_TAB_NAMES
+    table = phone.evaluate("""() => {
+      const box = document.querySelector('#screen-boards .boards-scroll:not(.friends-scroll)');
+      const table = document.getElementById('boards-table');
+      const before = table.querySelector('thead').getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTop = 400;
+      const after = table.querySelector('thead th').getBoundingClientRect().top - box.getBoundingClientRect().top;
+      return { overflow: table.scrollWidth > box.clientWidth + 1 || box.scrollWidth > box.clientWidth + 1, before, after, scrolled: box.scrollTop };
+    }""")
+    assert not table["overflow"]
+    assert table["scrolled"] == 400 and abs(table["after"]) <= 1  # the header row stays at the top
+
+
+def test_p12_2_nickname_screen(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready="#nick", nickname=None)
+    w = phone_device.width
+    assert phone.evaluate("document.activeElement === document.body")  # no keyboard over the privacy text at boot
+    form, privacy = phone.locator("#nick-form").bounding_box(), phone.locator(SEL.format("privacy")).bounding_box()
+    assert form["width"] <= min(w - 24, 360) + 0.5 and privacy["width"] <= min(w - 24, 420) + 0.5
+    nick, play = phone.locator("#nick").bounding_box(), phone.get_by_role("button", name="Play").bounding_box()
+    if w < 400:
+        assert play["y"] >= nick["y"] + nick["height"] - 0.5  # Play goes under the input
+    assert phone.evaluate("parseFloat(getComputedStyle(document.getElementById('nick')).fontSize)") >= 16  # no iOS zoom
+    attrs = phone.evaluate("(() => { const i = document.getElementById('nick');"
+                           " return ['enterkeyhint', 'autocapitalize', 'autocorrect', 'spellcheck', 'autocomplete'].map((a) => i.getAttribute(a)); })()")
+    assert attrs == ["go", "off", "off", "false", "nickname"]
+    phone.locator("#nick").fill("ab")
+    press(phone.get_by_role("button", name="Play"))
+    error = phone.locator("#nick-error")
+    expect(error).to_be_visible()
+    box = error.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= w + 0.5 and box["y"] + box["height"] <= phone_device.height + 0.5
+    assert l1(snapshot(phone)) == []

@@ -637,6 +637,10 @@ button:disabled { cursor: default; }
 .friends-sure { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
 .friends-sure .button { height: 40px; }
 @media (max-width: 639px) {
+  /* the board's hint on a line of its own under the month stepper (P12) */
+  .boards-top { flex-wrap: wrap; }
+  .boards-period { min-width: 0; flex: 1; }
+  .boards-hint { flex: 0 0 100%; margin-left: 0; }
   /* five tabs share the row from 320 px: equal shares, two-line labels */
   .boards-tabs { align-self: stretch; border-radius: 24px; }
   .boards-tabs button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; font-size: 13px; line-height: 1.15; border-radius: 20px; }
@@ -898,6 +902,12 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   /* nickname screen: the forms and the privacy note never wider than the phone */
   .nick-form { width: 100%; max-width: 360px; }
   .nick-row input { min-width: 0; }
+  .screen-center { justify-content: flex-start; padding-top: 24px; } /* top-aligned: the input and its error stay above the keyboard */
+  /* the nickname screen's logo with 48 px tiles (P12): on a 550 px screen the form's error has to fit under it */
+  #screen-nickname { gap: 16px; padding-top: 12px; }
+  #screen-nickname .logo-full { grid-template-columns: 22px 48px 48px; grid-template-rows: 22px 48px 48px; gap: 6px; padding: 0 28px 12px 0; }
+  #screen-nickname .logo-full .head { width: 22px; height: 22px; font-size: 14px; }
+  #screen-nickname .logo-tile { width: 48px; height: 48px; font-size: 18px; border-radius: 14px; }
   .privacy { width: 100%; max-width: 420px; }
   /* game over: the lists stack and scroll as one, the daily record first; the action area stays docked */
   .over-main { padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
@@ -1303,4 +1313,10 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
    and from 400 px, where the wordmark comes back */
 @media (max-width: 439px) {
   .modes button { padding: 6px 8px; font-size: 13px; }
+}
+/* the nickname and recovery forms below 400 px: the button goes under its input (P12) */
+@media (max-width: 399px) {
+  .nick-row { flex-wrap: wrap; }
+  .nick-row input { flex: 1 0 100%; }
+  .nick-row .button { flex: 1; }
 }

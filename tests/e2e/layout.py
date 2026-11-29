@@ -48,8 +48,9 @@ SNAPSHOT = """(extra) => {
     cols: grid ? Number(grid.style.getPropertyValue("--cols")) : 0,
     rows: grid ? Number(grid.style.getPropertyValue("--rows")) : 0,
     area: area ? rect(area) : null,
-    top: rect(document.querySelector(".bar"))[3],
-    bottom: solution && visible(solution) ? rect(solution)[1] : H,
+    // in landscape the header and the actions are beside the grid area, not above and below it (P14)
+    top: area && rect(document.querySelector(".bar"))[0] >= rect(area)[2] - 1 ? 0 : rect(document.querySelector(".bar"))[3],
+    bottom: solution && visible(solution) && !(area && rect(solution)[0] >= rect(area)[2] - 1) ? rect(solution)[1] : H,
     named,
   };
 }"""

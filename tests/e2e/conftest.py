@@ -159,6 +159,8 @@ class FakeApi:
             self.group = None
             return route.fulfill(status=204)
         if request.method == "POST" and path == "/api/users":
+            if len(json.loads(request.post_data)["nickname"]) < 3:  # the server checks the rules; one is enough here
+                return route.fulfill(status=422, json={"error": {"code": "invalid_nickname", "message": "Use 3–16 characters."}})
             self.nickname = json.loads(request.post_data)["nickname"]
             return route.fulfill(status=201, json={"nickname": self.nickname})
         if request.method == "GET" and path == "/api/games/current":
@@ -237,6 +239,7 @@ def watch_errors(page: Page) -> list[str]:
         expected_401 = "status of 401" in msg.text and url.endswith("/api/users/me")
         expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+(/answers)?$", url)
         expected_code = "status of 404" in msg.text and url.endswith("/api/friends/join")  # a wrong group code, shown as text
+        expected_code = expected_code or ("status of 422" in msg.text and url.endswith("/api/users"))  # a refused nickname, shown as text
         if msg.type == "error" and not expected_401 and not expected_answers and not expected_code:
             errors.append(msg.text)
 

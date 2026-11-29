@@ -54,7 +54,8 @@ function askNickname() {
   const input = document.getElementById("nick");
   const error = document.getElementById("nick-error");
   showScreen("nickname");
-  input.focus();
+  // not on touch devices: the keyboard would come up over the privacy text (mobile.md §6.6)
+  if (!window.matchMedia("(hover: none) and (pointer: coarse)").matches) input.focus();
   setupRecovery(play); // a returning player with a recovery code: no rules, straight to the game
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

@@ -1,11 +1,12 @@
 """Phones (docs/test-strategy.md §7): cases per P task, on the --devices set (portrait only until P14)."""
 
 import re
+import sqlite3
 
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import FakeApi, long_words, watch_errors
+from tests.e2e.conftest import FakeApi, long_board, long_words, watch_errors
 from tests.e2e.devices import BY_ID
 from tests.e2e.layout import l1, l2, l3, l4, l6, l7, l8, pitch, press, snapshot
 from tests.e2e.test_layout import BASELINES, GEOMETRY, decode_geometry
@@ -733,6 +734,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     press(phone.locator(SEL.format("submit")))
     expect(phone.locator(SEL.format("score"))).to_have_text("4")
     press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))  # phones ask first (P10)
     expect(phone.locator(SEL.format("over-reason"))).to_have_text("You ended the game · GARDEN × SUMMER")
 
     press(phone.locator(SEL.format("mode-daily")))
@@ -743,7 +745,66 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     expect(phone.locator(SEL.format("won"))).to_be_visible()
     assert l4(snapshot(phone)) == []
     press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))  # phones ask first (P10)
     expect(phone.locator(SEL.format("over-score"))).to_have_text("25")
+
+
+# --- Checkpoint I: all screens on phones ---
+
+SCRIPT_NAME = "<img src=x onerror=window.__x=1>"
+
+
+def test_checkpoint_i_flows_1_2_and_5_to_8_by_touch(phone: Page, live_server) -> None:
+    """Nickname, a word, the end, a new game, the boards with a hostile nickname, and the daily with its
+    answers screen: every step a tap, on the real backend (TS §7, the checkpoint I gate)."""
+    conn = sqlite3.connect(live_server.app.state.settings.db_path)
+    with conn:
+        conn.execute("INSERT INTO users (id, token_hash, nickname, nickname_key, created_at) VALUES (?, ?, ?, ?, ?)",
+                     ("xss-user", "0" * 64, SCRIPT_NAME, SCRIPT_NAME.lower(), "2026-10-11T00:00:00.000000Z"))
+        conn.execute("INSERT INTO rankings VALUES ('xss-user', 'free', '2026-10', 99, 0)")
+    conn.close()
+
+    phone.goto(live_server.base_url + "/")                      # flow 1: the nickname, then the first game
+    phone.locator("#nick").fill("Tester")
+    press(phone.get_by_role("button", name="Play"))
+    phone.locator(".tile").first.wait_for()
+    press(phone.locator(SEL.format("help-done")))
+    for rc in (GE, AR):                                         # flow 2: a word is accepted
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("score"))).to_have_text("4")
+
+    press(phone.locator(SEL.format("end")))                     # flow 5: the end, and a new game
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator(SEL.format("over-found"))).to_have_text("GEAR4")
+    assert l1(snapshot(phone)) == []
+    press(phone.locator(SEL.format("new-game")))
+    press(phone.locator(SEL.format("hints-go")))
+    expect(phone.locator("#screen-game")).to_be_visible()
+    expect(phone.locator(SEL.format("score"))).to_have_text("0")
+
+    press(phone.locator(SEL.format("boards-open")))             # flows 6 and 8: the board, names as text
+    rows = phone.locator(f'{SEL.format("boards-rows")} tr')
+    expect(rows).to_have_text([f"1{SCRIPT_NAME}99", "2Tester (you)4"])
+    expect(phone.locator("#screen-boards img")).to_have_count(0)
+    assert phone.evaluate("window.__x") is None
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
+    press(phone.locator(SEL.format("boards-back")))
+
+    press(phone.locator(SEL.format("mode-daily")))              # flow 7: the daily, won, and yesterday's answers
+    expect(phone.locator(".grid .head-col")).to_have_text(list("MEDICAL"))
+    for rc in DEMOCRATIC:
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("submit")))
+    expect(phone.locator(SEL.format("won"))).to_be_visible()
+    press(phone.locator(SEL.format("end")))
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator(SEL.format("over-score"))).to_have_text("25")
+    press(phone.locator(SEL.format("past-answers-over")))
+    expect(phone.locator(SEL.format("answers-date"))).to_contain_text("10 Oct")
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
 
 
 # --- P13: back gesture ---
@@ -962,3 +1023,278 @@ def test_b1_the_recovery_form_fits_down_to_320_px(phone: Page, live_server, lex:
             assert left >= 0 and right <= width, (name, width)
         send = s["named"]["send"]["rect"]
         assert send[3] - send[1] >= 44 - 0.5
+
+
+# --- P10: the End confirm and remove-last (mobile.md §6.3) ---
+
+NE = (4, 5)
+
+
+def test_p10_1_end_asks_first_on_phones(phone: Page, live_server, lex: Lexicon) -> None:
+    api = open_page(phone, live_server, lex)
+    end, dialog = phone.locator(SEL.format("end")), phone.locator("#end-confirm")
+    press(end)
+    expect(dialog).to_be_visible()
+    expect(phone.locator(SEL.format("end-keep"))).to_be_focused()
+    expect(phone.locator(SEL.format("end-confirm-text"))).to_have_text("Your score so far counts.")
+    assert not any(call.endswith("/end") for call in api.calls)
+    press(phone.locator(SEL.format("end-keep")))
+    expect(dialog).to_be_hidden()
+    expect(end).to_be_focused()
+    press(end)
+    phone.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(end).to_be_focused()
+    assert not any(call.endswith("/end") for call in api.calls)
+    press(end)
+    press(phone.locator(SEL.format("end-go")))
+    expect(phone.locator("#screen-over")).to_be_visible()
+    assert sum(call.endswith("/end") for call in api.calls) == 1
+
+
+def test_p10_1_a_daily_says_it_cant_be_played_again(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex, mode="daily", daily_date="2026-10-11", word1="MEDICAL", word2="CORRECT")
+    press(phone.locator(SEL.format("end")))
+    expect(phone.locator(SEL.format("end-confirm-text"))).to_have_text("You can’t play today’s challenge again.")
+
+
+def test_p10_1_desktop_ends_at_once(page: Page, live_server, fake_api) -> None:
+    page.set_viewport_size({"width": 1000, "height": 800})
+    page.goto(live_server.base_url + "/")
+    page.locator(".tile").first.wait_for()
+    page.locator(SEL.format("end")).click()
+    expect(page.locator("#screen-over")).to_be_visible()
+    expect(page.locator("#end-confirm")).to_be_hidden()
+    expect(page.locator(SEL.format("remove-last"))).to_be_hidden()  # P10.2: desktop has no ⌫ button
+
+
+def test_p10_2_remove_last(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex)
+    remove = phone.locator(SEL.format("remove-last"))
+    expect(remove).to_be_disabled()
+    expect(remove).to_have_attribute("aria-label", "Remove last tile")
+    for rc in (GE, AR, NE):
+        press(tile(phone, *rc))
+    expect(phone.locator("#preview")).to_have_text("→ GEARNE")
+    snap = snapshot(phone)
+    assert l3(snap) == [] and l2(snap) == [] and l1(snap) == []
+    assert remove.bounding_box()["height"] >= 44 and remove.bounding_box()["width"] >= 44
+    press(remove)
+    expect(phone.locator("#preview")).to_have_text("→ GEAR")
+    assert selected_tiles(phone) == [GE, AR]
+    phone.keyboard.press("Backspace")  # the key does the same
+    expect(phone.locator("#preview")).to_have_text("→ GE")
+    press(remove)
+    expect(remove).to_be_disabled()
+    # the three buttons of row B stay on one row under the preview and ⌫
+    tops = {name: phone.locator(SEL.format(name)).bounding_box()["y"] for name in ("help-open", "end", "clear", "submit", "remove-last")}
+    assert tops["help-open"] == tops["end"] == tops["clear"] == tops["submit"] > tops["remove-last"]
+
+
+def test_p10_2_backspace_keeps_out_of_dialogs_and_finished_games(phone: Page, live_server, lex: Lexicon) -> None:
+    open_page(phone, live_server, lex)
+    for rc in (GE, AR):
+        press(tile(phone, *rc))
+    press(phone.locator(SEL.format("end")))
+    phone.keyboard.press("Backspace")          # the confirm dialog is open
+    press(phone.locator(SEL.format("end-keep")))
+    assert selected_tiles(phone) == [GE, AR]
+    open_sheet(phone)
+    phone.keyboard.press("Backspace")          # the found sheet is open
+    phone.keyboard.press("Escape")
+    assert selected_tiles(phone) == [GE, AR]
+
+
+# --- P11: game over and past answers on phones (mobile.md §6.6) ---
+
+COLUMNS = """(sel) => {
+  const items = [...document.querySelectorAll(sel)];
+  const box = items[0].parentElement.getBoundingClientRect();
+  return {
+    lefts: [...new Set(items.map((li) => Math.round(li.getBoundingClientRect().left)))],
+    overflow: items.filter((li) => li.scrollWidth > li.clientWidth + 1
+      || li.getBoundingClientRect().right > box.right + 0.5).length,
+  };
+}"""
+
+
+def test_p11_1_game_over_with_80_missed_words(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    answers = [*lex.solve("GARDEN", "SUMMER"), *long_words(72)]  # 9 real words, GEAR found: 80 missed
+    open_page(phone, live_server, lex, ready=f'{SEL.format("missed")} li', found=["GEAR"], over=True, words=answers)
+    expect(phone.locator(f'{SEL.format("missed")} li')).to_have_count(80)
+    assert l1(snapshot(phone)) == []
+    main = phone.locator(".over-main").bounding_box()
+    yours, missed = phone.locator(".over-yours").bounding_box(), phone.locator(".over-missed").bounding_box()
+    pad = phone.evaluate("parseFloat(getComputedStyle(document.querySelector('.over-main')).paddingLeft)")
+    assert abs(yours["width"] - (main["width"] - 2 * pad)) <= 1   # "Your words" takes the full width
+    assert yours["y"] + yours["height"] <= missed["y"] + 0.5      # and sits above the missed words
+    cols = phone.evaluate(COLUMNS, f'{SEL.format("missed")} li')
+    assert len(cols["lefts"]) == 2 and cols["overflow"] == 0
+    assert l6(snapshot(phone, new=SEL.format("new-game")), "new") == []          # reachable at the top
+    phone.evaluate("document.querySelector('.over-main').scrollTo(0, 99999)")
+    assert l6(snapshot(phone, new=SEL.format("new-game")), "new") == []          # and at the end of the list
+    assert phone.evaluate("scrollY") == 0  # the column scrolls, not the page
+
+
+def test_p11_2_past_answers_with_120_words(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready=SEL.format("past-answers-over"),
+              **daily_over({"words": ["DEMOCRATIC", *long_words(119)]}))
+    to_answers(phone)
+    expect(phone.locator(f'{SEL.format("answers-list")} li')).to_have_count(120)
+    snap = snapshot(phone, prev=SEL.format("answers-prev"), next=SEL.format("answers-next"),
+                    you=SEL.format("answers-you"), date=SEL.format("answers-date"))
+    assert l1(snap) == [] and l2(snap) == []
+    cols = phone.evaluate(COLUMNS, f'{SEL.format("answers-list")} li')
+    assert len(cols["lefts"]) == 2 and cols["overflow"] == 0
+    for name in ("prev", "next"):
+        r = snap["named"][name]["rect"]
+        assert r[2] - r[0] >= 44 - 0.5 and r[3] - r[1] >= 44 - 0.5 and snap["named"][name]["hit"], name
+    you, date = snap["named"]["you"]["rect"], snap["named"]["date"]["rect"]
+    assert you[1] >= date[3] - 0.5                                   # the "you" badge is below the date
+    assert you[0] >= -0.5 and you[2] <= phone_device.width + 0.5     # and inside the viewport
+
+
+# --- P12: leaderboards and nickname on phones (mobile.md §6.6) ---
+
+FULL_TAB_NAMES = ["Free · month", "Daily · month", "Today’s daily", "Friends", "You"]
+
+
+def test_p12_1_boards_with_50_rows_and_a_wide_nickname(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    board = [("W" * 16, 99), *long_board(49)]
+    open_page(phone, live_server, lex, board=board)
+    to_boards(phone)
+    expect(phone.locator(f'{SEL.format("boards-rows")} tr')).to_have_count(50)
+    snap = snapshot(phone)
+    assert l1(snap) == [] and l2(snap) == []
+    tabs = phone.evaluate("""() => {
+      const list = document.querySelector('#screen-boards [role=tablist]').getBoundingClientRect();
+      const tabs = [...document.querySelectorAll('#screen-boards [role=tab]')];
+      const rects = tabs.map((t) => t.getBoundingClientRect());
+      const pad = parseFloat(getComputedStyle(document.querySelector('#screen-boards [role=tablist]')).paddingLeft);
+      return { widths: rects.map((r) => r.width), fills: Math.abs(rects[0].left - list.left - pad) <= 1 && Math.abs(list.right - rects.at(-1).right - pad) <= 1,
+               labels: tabs.map((t) => t.textContent.trim()), names: tabs.map((t) => t.getAttribute('aria-label')) };
+    }""")
+    assert max(tabs["widths"]) - min(tabs["widths"]) <= 1 and tabs["fills"]
+    hint = phone.locator(SEL.format("boards-hint")).bounding_box()
+    assert hint["x"] >= 0 and hint["x"] + hint["width"] <= phone_device.width + 0.5  # on its own line, not off the edge
+    assert tabs["names"] == FULL_TAB_NAMES  # the full name stays, and holds the visible label (WCAG 2.5.3)
+    if phone_device.width < 400:
+        assert tabs["labels"] == ["Free", "Daily", "Today", "Friends", "You"]
+    else:
+        assert tabs["labels"] == FULL_TAB_NAMES
+    table = phone.evaluate("""() => {
+      const box = document.querySelector('#screen-boards .boards-scroll:not(.friends-scroll)');
+      const table = document.getElementById('boards-table');
+      const before = table.querySelector('thead').getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTop = 400;
+      const after = table.querySelector('thead th').getBoundingClientRect().top - box.getBoundingClientRect().top;
+      return { overflow: table.scrollWidth > box.clientWidth + 1 || box.scrollWidth > box.clientWidth + 1, before, after, scrolled: box.scrollTop };
+    }""")
+    assert not table["overflow"]
+    assert table["scrolled"] == 400 and abs(table["after"]) <= 1  # the header row stays at the top
+
+
+def test_p12_2_nickname_screen(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready="#nick", nickname=None)
+    w = phone_device.width
+    assert phone.evaluate("document.activeElement === document.body")  # no keyboard over the privacy text at boot
+    form, privacy = phone.locator("#nick-form").bounding_box(), phone.locator(SEL.format("privacy")).bounding_box()
+    assert form["width"] <= min(w - 24, 360) + 0.5 and privacy["width"] <= min(w - 24, 420) + 0.5
+    nick, play = phone.locator("#nick").bounding_box(), phone.get_by_role("button", name="Play").bounding_box()
+    if w < 400:
+        assert play["y"] >= nick["y"] + nick["height"] - 0.5  # Play goes under the input
+    assert phone.evaluate("parseFloat(getComputedStyle(document.getElementById('nick')).fontSize)") >= 16  # no iOS zoom
+    attrs = phone.evaluate("(() => { const i = document.getElementById('nick');"
+                           " return ['enterkeyhint', 'autocapitalize', 'autocorrect', 'spellcheck', 'autocomplete'].map((a) => i.getAttribute(a)); })()")
+    assert attrs == ["go", "off", "off", "false", "nickname"]
+    phone.locator("#nick").fill("ab")
+    press(phone.get_by_role("button", name="Play"))
+    error = phone.locator("#nick-error")
+    expect(error).to_be_visible()
+    box = error.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= w + 0.5 and box["y"] + box["height"] <= phone_device.height + 0.5
+    assert l1(snapshot(phone)) == []
+
+
+
+# --- P14: landscape phones and short desktop windows (mobile.md §6.8) ---
+
+def right_of_the_grid(page: Page, *selectors: str) -> bool:
+    return page.evaluate("""(sels) => {
+      const area = document.querySelector('.screen:not([hidden]) .grid-area').getBoundingClientRect();
+      return sels.every((s) => { const el = document.querySelector(s); return el.checkVisibility() && el.getBoundingClientRect().left >= area.right - 1; });
+    }""", list(selectors))
+
+
+@pytest.mark.parametrize("device_id", ["land", "land-short"])
+@pytest.mark.parametrize("shape", ["6x6", "10x10"])
+def test_p14_1_landscape_puts_the_grid_left_and_the_rest_right(new_context, playwright, live_server, lex: Lexicon,
+                                                               device_id: str, shape: str) -> None:
+    page, errors = device_page(new_context, playwright, device_id)
+    word1, word2 = SHAPES[shape]
+    open_page(page, live_server, lex, word1=word1, word2=word2, found=[])
+    snap = snapshot(page, submit=SEL.format("submit"))
+    assert l1(snap) == [] and l2(snap) == [] and l4(snap) == []
+    assert right_of_the_grid(page, ".bar", ".found", "#screen-game .solution")
+    assert l6(snap, "submit") == []
+    assert pitch(snap) >= 24
+    expect(page.locator(SEL.format("found-open"))).to_be_hidden()  # no sheet in landscape: the list is inline
+    x, y = gap_point(page, 2, 2, -1)   # a click in a gap picks the nearer tile, as in portrait (P6.7)
+    page.mouse.click(x, y)
+    x, y = gap_point(page, 2, 2, 1)
+    page.mouse.click(x, y)
+    assert selected_tiles(page) == [(2, 2), (2, 3)]
+    assert errors == []
+
+
+def test_p14_2_rotation_keeps_the_selection_and_the_size(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "ip17-bars")
+    open_page(page, live_server, lex, word1="ABCDEFGHIJ", word2="KLMNOPQRST")
+    for rc in (GE, AR):
+        press(tile(page, *rc))
+    before = tile_size(page)
+    for width, height in ((874, 402), (402, 681)):
+        assert l8(page, width, height) == []
+        assert l4(snapshot(page)) == []
+        assert selected_tiles(page) == [GE, AR]
+    assert tile_size(page) == before
+    assert errors == []
+
+
+def test_p14_2_an_open_sheet_closes_when_the_phone_turns(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "ip17-bars")
+    open_page(page, live_server, lex, found=["GEAR"])
+    open_sheet(page)
+    page.set_viewport_size({"width": 874, "height": 402})
+    expect(page.locator("#sheet")).to_be_hidden()
+    expect(page.locator(".game-main > .found")).to_be_visible()  # the list went back to its place, beside the grid
+    assert errors == []
+
+
+def test_p14_3_a_short_desktop_window_gets_the_landscape_layout(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "desk-short")
+    open_page(page, live_server, lex)
+    snap = snapshot(page)
+    assert l1(snap) == [] and l2(snap) == [] and l4(snap) == []
+    assert right_of_the_grid(page, ".found", "#screen-game .solution")
+    expect(page.locator("#preview")).to_have_text("Click or type tiles to build a word")  # the hint follows the pointer, not the layout
+    # 40 px taller, the desktop layout is back: the fixed 640 px frame, centred
+    page.set_viewport_size({"width": 1280, "height": 640})
+    frame = page.locator("#app").bounding_box()
+    assert (frame["width"], frame["height"]) == (640, 640) and abs(frame["x"] - 320) <= 0.5
+    assert not right_of_the_grid(page, "#screen-game .solution")
+    assert errors == []
+
+
+def test_p14_the_other_screens_scroll_in_one_readable_column(new_context, playwright, live_server, lex: Lexicon) -> None:
+    page, errors = device_page(new_context, playwright, "land")
+    answers = [*lex.solve("GARDEN", "SUMMER"), *long_words(72)]
+    open_page(page, live_server, lex, ready=f'{SEL.format("missed")} li', found=["GEAR"], over=True, words=answers)
+    snap = snapshot(page, new=SEL.format("new-game"))
+    assert l1(snap) == [] and l2(snap) == [] and l6(snap, "new") == []
+    assert page.locator(".over-main").bounding_box()["width"] <= 720.5
+    press(page.locator(SEL.format("boards-open")))
+    page.locator(SEL.format("boards-period")).wait_for()
+    snap = snapshot(page)
+    assert l1(snap) == [] and l2(snap) == []
+    assert errors == []

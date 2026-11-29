@@ -673,7 +673,7 @@ Each row is a context from pytest-playwright's `new_context` fixture, so `--trac
 | `desk-short` | 1280×600 | 1 | – | full (short desktop window, mouse; gets the landscape layout) |
 
 - User agents come from Playwright's device descriptors. The app never reads the UA.
-- Until P14 the phone cases run on portrait devices only. `land` joins `core` with P14.
+- The phone cases (the `phone` fixture) run on the portrait devices. `land` is in `core` since P14 and, with `land-short` and `desk-short`, is used by the P14 cases, which name their device.
 - `is_mobile` can't be changed once a context exists, so resize cases stay in one context and use `set_viewport_size`.
 
 ### Layout checks (`tests/e2e/layout.py`)

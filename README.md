@@ -57,7 +57,7 @@ Browser (HTML/CSS/vanilla JS)  ──>  │  Python backend (FastAPI)  ──>  
 GitHub Actions (daily)  ──commits──>  data/daily_challenges.json (in the repo)
 ```
 
-- **Frontend:** plain HTML, CSS and JavaScript in `web/`, with a fixed 640×640 game area, desktop only. The layout and logo are designed in Claude Design first.
+- **Frontend:** plain HTML, CSS and JavaScript in `web/`, with a fixed 640×640 game area on desktop and a layout of its own on phones, portrait and landscape ([docs/mobile.md](docs/mobile.md)). The layout and logo are designed in Claude Design first.
 - **Backend:** Python 3.12, FastAPI on uvicorn with one worker, and SQLite. The server is authoritative: the browser sends tile coordinates, and the server rebuilds the word, checks it and keeps the score.
 - **Word data:** a filtered Canadian English dictionary, plus the 500 most common dictionary words of 5–10 letters as source words. Both are committed in `data/`.
 - **Daily pairs:** a GitHub Actions workflow picks the next day's pair at 21:17 UTC and commits it to `data/daily_challenges.json`. The backend imports it, and picks a pair itself if the workflow misses a day.

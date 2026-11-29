@@ -161,6 +161,19 @@ const BOARDS = {
   you: { own: true, fetch: loadStats }, // null when it can't be loaded; renderStats says so
 };
 const tabs = [...document.querySelectorAll('#screen-boards [role="tab"]')];
+// Below 400 px the five tabs show short labels (P12). Each keeps its full name as aria-label, and the short
+// label is part of that name, so what is spoken matches what is seen.
+const SHORT_TABS = { free: "Free", daily: "Daily", today: "Today" };
+const narrow = window.matchMedia("(max-width: 399px)");
+function labelTabs() {
+  for (const tab of tabs) {
+    tab.dataset.full ??= tab.textContent;
+    tab.setAttribute("aria-label", tab.dataset.full);
+    tab.textContent = (narrow.matches && SHORT_TABS[tab.dataset.tab]) || tab.dataset.full;
+  }
+}
+labelTabs();
+narrow.addEventListener("change", labelTabs);
 const table = document.getElementById("boards-table");
 const rows = byTestId("boards-rows");
 const boardEmpty = byTestId("boards-empty");

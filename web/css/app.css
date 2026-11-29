@@ -636,7 +636,11 @@ button:disabled { cursor: default; }
 .friends-foot { min-height: 44px; display: flex; align-items: center; }
 .friends-sure { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
 .friends-sure .button { height: 40px; }
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-height: 639px) {
+  /* the board's hint on a line of its own under the month stepper (P12) */
+  .boards-top { flex-wrap: wrap; }
+  .boards-period { min-width: 0; flex: 1; }
+  .boards-hint { flex: 0 0 100%; margin-left: 0; }
   /* five tabs share the row from 320 px: equal shares, two-line labels */
   .boards-tabs { align-self: stretch; border-radius: 24px; }
   .boards-tabs button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; font-size: 13px; line-height: 1.15; border-radius: 20px; }
@@ -801,6 +805,8 @@ html:has(dialog[open]) { overflow: hidden; }
   box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
 }
 .legend-open { flex: none; padding: 0 14px; font-size: 14px; }
+.remove-last { display: none; } /* phones only (P10): desktop has Backspace and a click on the tile */
+.end-confirm { width: min(360px, calc(100% - 24px)); }
 /* a match's row holds four buttons with it: the well gives way and its hint is cut with an ellipsis */
 #screen-match .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 1 0; }
 #screen-match .solution:has(.legend-open:not([hidden])) .preview[data-empty="true"] { overflow: hidden; text-overflow: ellipsis; }
@@ -861,8 +867,10 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 @media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
 
 /* === phones, portrait (docs/mobile.md §4–§6); every viewport of at least 640 × 640 is unchanged ===
-   Keep the query in step with PHONE_QUERY in js/grid.js. */
-@media (max-width: 639px) {
+   Keep the query in step with PHONE_QUERY in js/grid.js. It also takes every view under 640 px high: a
+   phone on its side and a short desktop window get the phone rules, and the landscape block at the end
+   of this file puts the grid and the rest side by side (P14, mobile.md §6.8). */
+@media (max-width: 639px), (max-height: 639px) {
   /* page shell (P3): a full-bleed shell that never scrolls; screens other than the game scroll inside it */
   body { display: block; min-height: 0; background: var(--ground); }
   .app {
@@ -885,22 +893,35 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   /* past answers: two columns of words, so a word and its share bar have room; the top rows wrap */
   .answers-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .answers-top, .answers-legend { flex-wrap: wrap; }
-  .answers-day { min-width: 0; flex: 1 1 150px; }
+  /* previous, the day and next fill their row, so the "you" badge always goes on a line of its own (P11) */
+  .answers-day { min-width: 0; flex: 1 1 calc(100% - 2 * 44px - 2 * 10px); }
+  .day-button { width: 44px; height: 44px; flex: none; }
+  .answers-you { margin-left: 0; }
+  /* a long word wraps inside its column instead of running under its neighbour */
+  .answers-list li > :first-child, .over-grid li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .answers-list li, .over-grid li { gap: 6px; }
   .answers-sort { margin-left: 0; }
   /* nickname screen: the forms and the privacy note never wider than the phone */
   .nick-form { width: 100%; max-width: 360px; }
   .nick-row input { min-width: 0; }
+  .screen-center { justify-content: flex-start; padding-top: 24px; } /* top-aligned: the input and its error stay above the keyboard */
+  /* the nickname screen's logo with 48 px tiles (P12): on a 550 px screen the form's error has to fit under it */
+  #screen-nickname { gap: 16px; padding-top: 12px; }
+  #screen-nickname .logo-full { grid-template-columns: 22px 48px 48px; grid-template-rows: 22px 48px 48px; gap: 6px; padding: 0 28px 12px 0; }
+  #screen-nickname .logo-full .head { width: 22px; height: 22px; font-size: 14px; }
+  #screen-nickname .logo-tile { width: 48px; height: 48px; font-size: 18px; border-radius: 14px; }
   .privacy { width: 100%; max-width: 420px; }
   /* game over: the lists stack and scroll as one, the daily record first; the action area stays docked */
   .over-main { padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
   .over-lists { flex: none; flex-direction: column; }
   .over-yours { width: auto; }
+  .over-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* missed words in two columns (P11) */
   .over-yours, .over-missed, .over-hidden { flex: none; }
   .over-hidden { order: -1; }
   /* the countdown gets a row of its own above the buttons */
   #screen-over .solution { flex-wrap: wrap; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
   #screen-over .over-note { flex: 1 0 100%; flex-direction: row; align-items: baseline; gap: 8px; }
-  #screen-over .solution .button { flex: 1; padding: 0 8px; }
+  #screen-over .solution .button { flex: 1; padding: 0 8px; min-height: 48px; }
 
   .grid { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
 
@@ -1020,7 +1041,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
     box-shadow: inset 0 0 0 3px var(--orange), 0 var(--depth) 0 var(--orange-edge);
   }
   /* the Legend button shares the first row with the word well; the other buttons keep the second */
-  .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 0 50% !important; }
+  #screen-match .solution:has(.legend-open:not([hidden])) .solution-word { flex: 1 0 50%; }
   .solution .legend-open { min-height: 40px; }
   /* press feedback moves only the drawn tile: moving the button would let a press near its edge end on
      the neighbour, and the browser then fires no click at all */
@@ -1052,7 +1073,14 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
     padding: 8px 12px max(8px, env(safe-area-inset-bottom));
     gap: 8px;
   }
-  #screen-game .solution-word { flex: 1 0 100%; height: auto; min-height: 40px; padding: 4px 12px; }
+  /* row A: the preview, then ⌫ at its right end (and Legend in a game with hints) */
+  #screen-game .solution-word { flex: 1 0 calc(100% - 56px); height: auto; min-height: 44px; padding: 4px 12px; }
+  #screen-game .remove-last { display: flex; flex: none; width: 48px; height: 44px; border-radius: 14px; }
+  #screen-game .remove-last:disabled { opacity: .45; }
+  #screen-game .remove-last svg { width: 22px; height: 22px; }
+  /* the preview's basis leaves room for exactly what shares row A, so row B starts with the help button */
+  #screen-game .solution:has(.legend-open:not([hidden])) .solution-word { flex-basis: calc(100% - 56px - 84px); }
+  #screen-game .legend-open { width: 76px; padding: 0; min-height: 44px; }
   #screen-game #chips { display: none; }
   #screen-game .preview { margin-left: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
   #screen-game .solution .button { min-height: 48px; }
@@ -1120,7 +1148,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 }
 #m-grid[data-dense="true"] .tile::after { display: none; } /* under 36 px the fade alone shows the value */
 #m-grid .tile[data-locked="true"] { cursor: not-allowed; }
-@media (min-width: 640px) {
+@media (min-width: 640px) and (min-height: 640px) {
   #m-grid .tile:not([data-state="selected"]):not([data-state="rejected"]) {
     background-color: color-mix(in srgb, var(--tile) calc(var(--pct, 100) * 1%), var(--panel));
   }
@@ -1232,7 +1260,7 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 .res-missed .over-head { border-bottom: 2px solid var(--line); }
 .res-missed .over-grid { flex: none; }
 
-@media (max-width: 639px) {
+@media (max-width: 639px), (max-height: 639px) {
   /* the match screen follows the solo game screen (P6): measured grid, then a word strip and the action area */
   #m-grid .tile:not([data-state="selected"]):not([data-state="rejected"])::before {
     background-color: color-mix(in srgb, var(--tile) calc(var(--pct, 100) * 1%), var(--panel));
@@ -1287,4 +1315,56 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
    and from 400 px, where the wordmark comes back */
 @media (max-width: 439px) {
   .modes button { padding: 6px 8px; font-size: 13px; }
+}
+/* the nickname and recovery forms below 400 px: the button goes under its input (P12) */
+@media (max-width: 399px) {
+  .nick-row { flex-wrap: wrap; }
+  .nick-row input { flex: 1 0 100%; }
+  .nick-row .button { flex: 1; }
+}
+
+/* === landscape (P14, mobile.md §6.8): at least 640 px wide and under 640 px high ===
+   A phone on its side, or a short desktop window. The phone rules above apply; this block only rearranges.
+   Game and match: the grid takes the full height on the left; the header, the found list and the actions
+   stack in a column on the right. The found list is inline again, so there is no sheet. Every other screen
+   keeps its one scrolling column, held to a readable width.
+   Keep the query in step with LANDSCAPE_QUERY in js/grid.js. */
+@media (min-width: 640px) and (max-height: 639px) {
+  .app { padding-bottom: 0; }
+  .wordmark { display: none; } /* the right column is a narrow phone's width: the compact logo, as under 400 px */
+  .brand img { display: block; }
+  .screen:not(#screen-game):not(#screen-match) > * { width: 100%; max-width: 720px; margin-inline: auto; }
+
+  .app:has(#screen-game:not([hidden]), #screen-match:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 40%, 400px);
+    grid-template-rows: auto auto minmax(0, 1fr) auto; /* header, won banner, found list, actions */
+  }
+  .app:has(#screen-game:not([hidden]), #screen-match:not([hidden])) .bar { grid-column: 2; grid-row: 1; position: relative; z-index: 1; }
+  #screen-game:not([hidden]), #screen-match:not([hidden]) {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+  }
+  #screen-game .game-main, #screen-match .game-main { display: contents; }
+  #screen-game .grid-area, #screen-match .grid-area { grid-column: 1; grid-row: 1 / -1; padding: 6px 8px 6px max(8px, env(safe-area-inset-left)); }
+  .grid { --head: 20px; }
+  .won { grid-column: 2; grid-row: 2; margin: 0 12px; }
+  /* the found list is inline again; the header's Found button and the match's word strip are for the sheet layout */
+  .found-open, .m-words { display: none; }
+  .game-main > .found, .game-main > .m-side {
+    display: flex;
+    grid-column: 2;
+    grid-row: 3;
+    width: auto;
+    min-height: 0;
+    margin: 6px 12px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  #screen-game .solution, #screen-match .solution { grid-column: 2; grid-row: 4; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .toast { left: auto; right: 12px; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
+  .popups { right: 12px; left: auto; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
 }

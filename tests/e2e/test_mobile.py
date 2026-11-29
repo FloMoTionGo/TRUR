@@ -1044,3 +1044,52 @@ def test_p10_2_backspace_keeps_out_of_dialogs_and_finished_games(phone: Page, li
     phone.keyboard.press("Backspace")          # the found sheet is open
     phone.keyboard.press("Escape")
     assert selected_tiles(phone) == [GE, AR]
+
+
+# --- P11: game over and past answers on phones (mobile.md §6.6) ---
+
+COLUMNS = """(sel) => {
+  const items = [...document.querySelectorAll(sel)];
+  const box = items[0].parentElement.getBoundingClientRect();
+  return {
+    lefts: [...new Set(items.map((li) => Math.round(li.getBoundingClientRect().left)))],
+    overflow: items.filter((li) => li.scrollWidth > li.clientWidth + 1
+      || li.getBoundingClientRect().right > box.right + 0.5).length,
+  };
+}"""
+
+
+def test_p11_1_game_over_with_80_missed_words(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    answers = [*lex.solve("GARDEN", "SUMMER"), *long_words(72)]  # 9 real words, GEAR found: 80 missed
+    open_page(phone, live_server, lex, ready=f'{SEL.format("missed")} li', found=["GEAR"], over=True, words=answers)
+    expect(phone.locator(f'{SEL.format("missed")} li')).to_have_count(80)
+    assert l1(snapshot(phone)) == []
+    main = phone.locator(".over-main").bounding_box()
+    yours, missed = phone.locator(".over-yours").bounding_box(), phone.locator(".over-missed").bounding_box()
+    pad = phone.evaluate("parseFloat(getComputedStyle(document.querySelector('.over-main')).paddingLeft)")
+    assert abs(yours["width"] - (main["width"] - 2 * pad)) <= 1   # "Your words" takes the full width
+    assert yours["y"] + yours["height"] <= missed["y"] + 0.5      # and sits above the missed words
+    cols = phone.evaluate(COLUMNS, f'{SEL.format("missed")} li')
+    assert len(cols["lefts"]) == 2 and cols["overflow"] == 0
+    assert l6(snapshot(phone, new=SEL.format("new-game")), "new") == []          # reachable at the top
+    phone.evaluate("document.querySelector('.over-main').scrollTo(0, 99999)")
+    assert l6(snapshot(phone, new=SEL.format("new-game")), "new") == []          # and at the end of the list
+    assert phone.evaluate("scrollY") == 0  # the column scrolls, not the page
+
+
+def test_p11_2_past_answers_with_120_words(phone: Page, live_server, lex: Lexicon, phone_device) -> None:
+    open_page(phone, live_server, lex, ready=SEL.format("past-answers-over"),
+              **daily_over({"words": ["DEMOCRATIC", *long_words(119)]}))
+    to_answers(phone)
+    expect(phone.locator(f'{SEL.format("answers-list")} li')).to_have_count(120)
+    snap = snapshot(phone, prev=SEL.format("answers-prev"), next=SEL.format("answers-next"),
+                    you=SEL.format("answers-you"), date=SEL.format("answers-date"))
+    assert l1(snap) == [] and l2(snap) == []
+    cols = phone.evaluate(COLUMNS, f'{SEL.format("answers-list")} li')
+    assert len(cols["lefts"]) == 2 and cols["overflow"] == 0
+    for name in ("prev", "next"):
+        r = snap["named"][name]["rect"]
+        assert r[2] - r[0] >= 44 - 0.5 and r[3] - r[1] >= 44 - 0.5 and snap["named"][name]["hit"], name
+    you, date = snap["named"]["you"]["rect"], snap["named"]["date"]["rect"]
+    assert you[1] >= date[3] - 0.5                                   # the "you" badge is below the date
+    assert you[0] >= -0.5 and you[2] <= phone_device.width + 0.5     # and inside the viewport

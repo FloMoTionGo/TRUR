@@ -887,7 +887,13 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   /* past answers: two columns of words, so a word and its share bar have room; the top rows wrap */
   .answers-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .answers-top, .answers-legend { flex-wrap: wrap; }
-  .answers-day { min-width: 0; flex: 1 1 150px; }
+  /* previous, the day and next fill their row, so the "you" badge always goes on a line of its own (P11) */
+  .answers-day { min-width: 0; flex: 1 1 calc(100% - 2 * 44px - 2 * 10px); }
+  .day-button { width: 44px; height: 44px; flex: none; }
+  .answers-you { margin-left: 0; }
+  /* a long word wraps inside its column instead of running under its neighbour */
+  .answers-list li > :first-child, .over-grid li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .answers-list li, .over-grid li { gap: 6px; }
   .answers-sort { margin-left: 0; }
   /* nickname screen: the forms and the privacy note never wider than the phone */
   .nick-form { width: 100%; max-width: 360px; }
@@ -897,12 +903,13 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   .over-main { padding: 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
   .over-lists { flex: none; flex-direction: column; }
   .over-yours { width: auto; }
+  .over-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* missed words in two columns (P11) */
   .over-yours, .over-missed, .over-hidden { flex: none; }
   .over-hidden { order: -1; }
   /* the countdown gets a row of its own above the buttons */
   #screen-over .solution { flex-wrap: wrap; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); gap: 8px; }
   #screen-over .over-note { flex: 1 0 100%; flex-direction: row; align-items: baseline; gap: 8px; }
-  #screen-over .solution .button { flex: 1; padding: 0 8px; }
+  #screen-over .solution .button { flex: 1; padding: 0 8px; min-height: 48px; }
 
   .grid { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
 

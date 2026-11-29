@@ -118,7 +118,7 @@ def test_sql_is_never_built_from_strings(path: Path) -> None:
 # The multiplayer modules are stdlib-only, plus these trur modules (docs/architecture.md §2).
 STDLIB_SIDE = {
     Path("trur/match.py"): {"trur.solver"},
-    Path("trur/lobby.py"): {"trur.match", "trur.solver", "trur.errors", "trur.config", "trur.clock"},
+    Path("trur/lobby.py"): {"trur.match", "trur.solver", "trur.errors", "trur.config", "trur.clock", "trur.hints"},
 }
 
 

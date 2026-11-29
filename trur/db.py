@@ -334,10 +334,10 @@ def save_match(conn: sqlite3.Connection, rec: match.MatchRecord) -> None:
     with tx(conn):
         alive = _existing_users(conn, [p.user_id for p in rec.players])  # the write lock is held from here
         conn.execute(
-            "INSERT INTO matches (id, word1, word2, total_words, started_at, ended_at, month, player_count, results) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO matches (id, word1, word2, total_words, started_at, ended_at, month, player_count, results, hints) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (rec.id, rec.word1, rec.word2, len(rec.answers), iso(rec.started_at), iso(rec.ended_at), month,
-             len(rec.players), json.dumps(snapshot, separators=(",", ":"))),
+             len(rec.players), json.dumps(snapshot, separators=(",", ":")), rec.hints),
         )
         for p in res["players"]:
             if p["user_id"] not in alive:

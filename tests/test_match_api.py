@@ -139,11 +139,12 @@ def test_a_match_id_must_be_a_canonical_uuid(host: Host, player: Player, variant
 
 def test_queue_current_leave_and_the_idle_stream(host: Host, player: Player) -> None:
     alice = player("Alice")
-    idle = {"state": "idle", "queue": None, "match": None}
+    idle = {"state": "idle", "queue": None, "forming": None, "match": None}
     assert alice.get(f"{M}/current").json() == idle
     assert alice.get(f"{M}/stream").status_code == 204  # EventSource won't reconnect
     view = queue(alice)
-    assert view == {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000}, "match": None}
+    assert view == {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000, "hints": []},
+                    "forming": None, "match": None}
     assert queue(alice) == view  # already queued: the same view
     assert alice.get(f"{M}/current").json() == view
     for _ in range(2):  # leaving is idempotent
@@ -171,9 +172,9 @@ def test_submit_and_showcase_answer_without_points(host: Host, player: Player) -
     accepted = alice.post(submit, json={"tiles": coords("GEAR")})
     assert accepted.status_code == 200
     assert accepted.json() == {"status": "accepted", "word": "GEAR",
-                               "changes": [{"row": 4, "col": 0, "pct": 50}, {"row": 5, "col": 1, "pct": 50}]}
-    assert alice.post(submit, json={"tiles": coords("GEAR")}).json() == {"status": "duplicate", "word": "GEAR", "changes": []}
-    assert alice.post(submit, json={"tiles": coords("GSAS")}).json() == {"status": "rejected", "word": "GSAS", "changes": []}
+                               "changes": [{"row": 4, "col": 0, "pct": 50}, {"row": 5, "col": 1, "pct": 50}], "hint_grids": None}
+    assert alice.post(submit, json={"tiles": coords("GEAR")}).json() == {"status": "duplicate", "word": "GEAR", "changes": [], "hint_grids": None}
+    assert alice.post(submit, json={"tiles": coords("GSAS")}).json() == {"status": "rejected", "word": "GSAS", "changes": [], "hint_grids": None}
     assert_envelope(alice.post(submit, json={"tiles": coords("NEAR")}), 409, "tile_locked")  # AR is Alice's
     assert_envelope(alice.post(submit, json={"tiles": [[9, 9], [0, 0]]}), 422, "invalid_tiles")  # off the 6×6 grid
     assert_envelope(alice.post(submit, json={"tiles": coords("DEER"), "score": 99}), 422, "invalid_request")
@@ -299,7 +300,8 @@ def paths(value: object, at: str = "") -> set[str]:
 
 
 VIEW = {
-    "state", "queue", "queue.waiting", "queue.fill_ends_in_ms", "queue.timeout_in_ms", "match",
+    "state", "queue", "queue.waiting", "queue.fill_ends_in_ms", "queue.timeout_in_ms", "queue.hints", "match",
+    "forming", "forming.waiting", "forming.hints", "match.hints", "match.hint_grids",
     *(f"match.{k}" for k in ("match_id", "players", "starts_in_ms", "ends_in_ms", "word1", "word2", "pct",
                              "locked", "found", "showcase", "vote")),
     "match.vote.ends_in_ms", "match.vote.candidates", "match.vote.candidates[].id", "match.vote.candidates[].word",
@@ -311,11 +313,11 @@ RESULTS = {
     "players[].showcase.word", "players[].showcase.votes", "players[].showcase.bonus",
     "players[].words[].word", "players[].words[].points",
 }
-REPLY = {"status", "word", "changes", "changes[].row", "changes[].col", "changes[].pct"}
+REPLY = {"status", "word", "changes", "changes[].row", "changes[].col", "changes[].pct", "hint_grids"}
 EVENTS = {  # docs/multiplayer.md §6.5
     "snapshot": VIEW,
     "queue": {"waiting", "fill_ends_in_ms"},
-    "match_found": {"match_id", "players", "starts_in_ms"},
+    "match_found": {"match_id", "players", "starts_in_ms", "hints"},
     "start": {"word1", "word2", "ends_in_ms"},
     "tiles": {"changes", "changes[].row", "changes[].col", "changes[].pct"},
     "found": {"nickname", "letters"},
@@ -657,3 +659,73 @@ def test_shutdown_cuts_open_streams_and_finishes_a_pending_save(
     assert run_async(scenario()) < 4  # 2 s for the streams, then up to 2 s for pending saves
     assert rows(db_path, "SELECT word1, word2 FROM matches") == [("GARDEN", "SUMMER")]
     assert server.app.state.lobby.rooms == {}  # the ticker saw the save through, so the lifespan waited for it
+
+
+# --- hints (todo H1): the opener chooses, whoever joins agrees by sending the same ---
+
+def test_the_opener_sets_the_hints_and_joiners_have_to_agree(host: Host, player: Player) -> None:
+    alice, bob, cy = player("Alice"), player("Bob"), player("Cyd")
+    assert alice.get(f"{M}/current").json()["forming"] is None  # nobody waits: Alice would open a match
+    opened = alice.post(f"{M}/queue", json={"hints": ["starts", "counts"]}).json()
+    assert opened["queue"]["hints"] == ["counts", "starts"]
+    # Bob sees what he would join before he does
+    assert bob.get(f"{M}/current").json() == {
+        "state": "idle", "queue": None, "forming": {"waiting": 1, "hints": ["counts", "starts"]}, "match": None,
+    }
+    for other in ([], ["counts"], ["shade", "grey", "counts", "starts"]):
+        assert_envelope(bob.post(f"{M}/queue", json={"hints": other}), 409, "hints_differ")
+    assert bob.get(f"{M}/current").json()["state"] == "idle"
+    joined = bob.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
+    assert joined.status_code == 200 and joined.json()["queue"] == {
+        "waiting": 2, "fill_ends_in_ms": FILL_S * 1000, "timeout_in_ms": 120_000, "hints": ["counts", "starts"],
+    }
+    assert alice.post(f"{M}/queue", json={"hints": []}).json()["state"] == "queued"  # already in: the same view
+    # the opener leaves: the others agreed to these hints, so they stay
+    alice.post(f"{M}/queue/leave", json={})
+    assert cy.get(f"{M}/current").json()["forming"] == {"waiting": 1, "hints": ["counts", "starts"]}
+    bob.post(f"{M}/queue/leave", json={})
+    assert cy.get(f"{M}/current").json()["forming"] is None
+    assert cy.post(f"{M}/queue", json={"hints": ["grey"]}).json()["queue"]["hints"] == ["grey"]  # an empty queue: a new opener
+
+
+@pytest.mark.parametrize("bad", [["answers"], ["counts", "counts"], "counts", None])
+def test_bad_hint_lists_are_refused_at_the_queue(host: Host, player: Player, bad: object) -> None:
+    alice = player("Alice")
+    assert_envelope(alice.post(f"{M}/queue", json={"hints": bad}), 422, "invalid_request")
+    assert alice.get(f"{M}/current").json()["state"] == "idle"
+
+
+def saved_hints(host: Host, db_path: Path) -> list[tuple]:
+    """Play the match out and save its record as the ticker would; what the matches table then holds."""
+    host.clock.advance(END)
+    jobs = host.tick()
+    host.clock.advance(match.VOTE_S + 1)
+    jobs += host.tick()
+    [save] = [j for j in jobs if isinstance(j, SaveJob)]
+    conn = db.connect(db_path)
+    db.save_match(conn, save.record)
+    conn.close()
+    return rows(db_path, "SELECT hints FROM matches")
+
+
+def test_a_match_with_hints_gives_each_player_their_own_numbers(host: Host, player: Player, db_path: Path) -> None:
+    alice, bob = player("Alice"), player("Bob")
+    alice.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
+    bob.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
+    host.clock.advance(FILL_S)
+    [job] = host.tick()
+    forming = alice.get(f"{M}/current").json()["match"]
+    assert (forming["hints"], forming["hint_grids"]) == (["counts", "starts"], None)  # named from the start, numbers from GO
+    host.go()
+    before = alice.get(f"{M}/current").json()["match"]["hint_grids"]
+    assert set(before) == {"max", "counts", "starts"} and (before["counts"][4][0], before["starts"][4][0]) == (2, 2)  # GE
+    reply = alice.post(f"{M}/{job.match_id}/submit", json={"tiles": coords("GEAR")}).json()
+    assert (reply["hint_grids"]["counts"][4][0], reply["hint_grids"]["starts"][4][0]) == (1, 1)
+    assert alice.get(f"{M}/current").json()["match"]["hint_grids"] == reply["hint_grids"]
+    assert bob.get(f"{M}/current").json()["match"]["hint_grids"] == before  # Bob hasn't found GEAR
+    assert saved_hints(host, db_path) == [(0b1100,)]
+
+
+def test_a_match_without_hints_stores_none(host: Host, player: Player, db_path: Path) -> None:
+    host.start(player("Alice"), player("Bob"))
+    assert saved_hints(host, db_path) == [(0,)]

@@ -151,7 +151,7 @@ def state(lobby: Lobby, clock: FakeClock, uid: str) -> str:
 
 def test_one_player_alone_never_forms_a_match(lobby: Lobby, clock: FakeClock) -> None:
     join(lobby, clock, "A")
-    assert lobby.view("A", clock.now())["queue"] == {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000}
+    assert lobby.view("A", clock.now())["queue"] == {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000, "hints": []}
     for _ in range(11):
         clock.advance(10)
         assert drive(lobby, clock) == []
@@ -164,7 +164,7 @@ def test_the_second_player_starts_the_fill_window(lobby: Lobby, clock: FakeClock
     join(lobby, clock, "B")
     clock.advance(3)
     join(lobby, clock, "C")
-    assert lobby.view("A", clock.now())["queue"] == {"waiting": 3, "fill_ends_in_ms": 7000, "timeout_in_ms": 115_000}
+    assert lobby.view("A", clock.now())["queue"] == {"waiting": 3, "fill_ends_in_ms": 7000, "timeout_in_ms": 115_000, "hints": []}
     assert hub.last("A", "queue") == {"waiting": 3, "fill_ends_in_ms": 7000}
     clock.advance(6.999)
     assert drive(lobby, clock) == []
@@ -178,7 +178,7 @@ def test_the_sixth_player_forms_at_once_and_the_rest_start_a_new_queue(lobby: Lo
     join(lobby, clock, *"ABCDEFGH")
     [job] = lobby.tick(clock.now())  # the window still has 10 s to go
     assert list(lobby.rooms[job.match_id].players) == list("ABCDEF")
-    assert lobby.view("G", clock.now())["queue"] == {"waiting": 2, "fill_ends_in_ms": 10_000, "timeout_in_ms": 120_000}
+    assert lobby.view("G", clock.now())["queue"] == {"waiting": 2, "fill_ends_in_ms": 10_000, "timeout_in_ms": 120_000, "hints": []}
     assert hub.last("H", "queue") == {"waiting": 2, "fill_ends_in_ms": 10_000}
     lobby.leave("H", clock.now())
     join(lobby, clock, "I")  # a 7th, alone in a new queue after the match formed
@@ -306,7 +306,7 @@ def test_forming_publishes_nothing_until_the_board_is_picked(lobby: Lobby, clock
     assert "match_found" not in hub.events("A")
     clock.advance(0.4)  # the pick takes a while; T is when it's done
     lobby.pair_picked(job.match_id, GARDEN, clock.now())
-    assert hub.sent[-1] == (["A", "B"], "match_found", {"match_id": job.match_id, "players": ["Ann", "Ben"], "starts_in_ms": 3000})
+    assert hub.sent[-1] == (["A", "B"], "match_found", {"match_id": job.match_id, "players": ["Ann", "Ben"], "starts_in_ms": 3000, "hints": []})
     clock.advance(1)
     view = lobby.view("B", clock.now())
     assert (view["state"], view["match"]["starts_in_ms"], view["match"]["word1"], view["match"]["pct"]) == ("countdown", 2000, None, None)
@@ -566,6 +566,7 @@ def test_the_view_shows_only_the_callers_own_play(lobby: Lobby, clock: FakeClock
         "match_id": match_id, "players": ["Ann", "Ben"], "starts_in_ms": None, "ends_in_ms": (match.DURATION_S - 20) * 1000,
         "word1": "GARDEN", "word2": "SUMMER", "pct": match.pct_grid(lobby.rooms[match_id].m),
         "locked": [[4, 0], [4, 3], [5, 1], [5, 4]], "found": ["GEAR"], "showcase": "DEER", "vote": None,
+        "hints": [], "hint_grids": None,
     }
     b = lobby.view("B", clock.now())["match"]
     assert (b["locked"], b["found"], b["showcase"], b["pct"]) == ([], [], None, a["match"]["pct"])

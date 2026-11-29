@@ -469,10 +469,10 @@ def _match_id(raw: str) -> str:
 
 
 @router.post("/api/match/queue", dependencies=POST)
-async def match_queue(body: NoInput, request: Request, player: MatchPlayer) -> dict:
+async def match_queue(body: QueueJoin, request: Request, player: MatchPlayer) -> dict:
     s: Settings = request.app.state.settings
     request.app.state.limiter.check(f"queue:{player['id']}", s.rl_queue_joins_per_player_hour, 3600)
-    return _lobby(request).join(player["id"], player["nickname"], player["nickname_key"], _now(request))
+    return _lobby(request).join(player["id"], player["nickname"], player["nickname_key"], _now(request), hints.to_mask(body.hints))
 
 
 @router.post("/api/match/queue/leave", status_code=204, dependencies=POST)
@@ -547,8 +547,10 @@ def _submit_gap(request: Request, player: sqlite3.Row) -> None:
 async def match_submit(match_id: str, body: Submission, request: Request, player: MatchPlayer) -> dict:
     mid = _match_id(match_id)
     _submit_gap(request, player)
-    out = _lobby(request).submit(player["id"], mid, _tiles(body), _now(request))
-    return {"status": out.status, "word": out.word, "changes": _changes(out.changes)}  # never the points
+    lobby = _lobby(request)
+    out = lobby.submit(player["id"], mid, _tiles(body), _now(request))
+    return {"status": out.status, "word": out.word, "changes": _changes(out.changes),  # never the points
+            "hint_grids": lobby.hint_grids(player["id"], mid)}
 
 
 @router.post("/api/match/{match_id}/showcase", dependencies=POST)

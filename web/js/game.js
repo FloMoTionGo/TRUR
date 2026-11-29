@@ -34,6 +34,7 @@ let toastTimer = 0;
 let flashTimer = 0;
 let rankTimer = 0;
 let landed = false;       // a word was just accepted: the score counts up to its new value
+let typed = "";           // typing (U4): the first letter of a pair, waiting for the second
 let wonDismissed = false; // phones can dismiss the won banner to get its room back for the grid
 let streakFor = null;     // the game the header's streak badge was last loaded for
 let nextTimer = 0;        // the countdown to the next daily on the game-over screen
@@ -69,6 +70,7 @@ function show(state) {
   clearTimeout(nextTimer);
   game = state;
   selection = [];
+  typed = "";
   wonDismissed = false;
   for (const button of document.querySelectorAll(".modes button")) {
     if (button.dataset.mode === game.mode) button.setAttribute("aria-current", "page");
@@ -169,9 +171,9 @@ function render() {
     chip.textContent = pair(t);
     return chip;
   }));
-  const word = selection.map(pair).join("");
+  const word = selection.map(pair).join("") + (typed ? `${typed}…` : ""); // a typed first letter shows as "G…"
   preview.dataset.empty = String(!word);
-  const hint = coarse.matches ? "Tap tiles to build a word" : "Click tiles to build a word";
+  const hint = coarse.matches ? "Tap tiles to build a word" : "Click or type tiles to build a word";
   preview.textContent = game.game_over ? "Game over" : word ? `→ ${word}` : hint;
 
   foundList.replaceChildren(...game.found.map((f) => wordItem(f.word, f.points)));
@@ -232,16 +234,67 @@ function triesText(left) {
 
 const phone = window.matchMedia(PHONE_QUERY);
 
+// Pick a tile, or take it back if it is picked.
+function toggle(row, col) {
+  const i = isSelected(row, col);
+  selection = i >= 0 ? selection.filter((_, j) => j !== i) : [...selection, [row, col]];
+  typed = "";
+  render();
+  logEvent({ type: "tile_clicked", game_id: game.game_id, row, col, selected: i < 0 });
+}
+
 grid.addEventListener("click", (event) => {
   const tile = event.target.closest(".tile");
   if (!tile || !game || busy || game.game_over) return;
   if (phone.matches) hideToast(); // on phones the toast covers the action area, so the next tap clears it
-  const row = Number(tile.dataset.row);
-  const col = Number(tile.dataset.col);
-  const i = isSelected(row, col);
-  selection = i >= 0 ? selection.filter((_, j) => j !== i) : [...selection, [row, col]];
-  render();
-  logEvent({ type: "tile_clicked", game_id: game.game_id, row, col, selected: i < 0 });
+  toggle(Number(tile.dataset.row), Number(tile.dataset.col));
+});
+
+// --- typing (U4): two letters pick a tile, Backspace takes the last one back, Enter submits, Escape clears ---
+
+// Only on the game screen with nothing else asking for keys: no dialog open, no text field focused, no
+// modifier held (Ctrl+R stays a reload).
+function typingAllowed(event) {
+  if (!game || busy || game.game_over || document.getElementById("screen-game").hidden) return false;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return false;
+  if (document.querySelector("dialog[open]")) return false;
+  const target = event.target;
+  return !(target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)));
+}
+
+// The first tile with these two letters that isn't picked yet: a pair can be on the grid twice.
+function tileFor(letters) {
+  return [...grid.querySelectorAll(".tile")].find((tile) =>
+    tile.textContent === letters && isSelected(Number(tile.dataset.row), Number(tile.dataset.col)) < 0);
+}
+
+document.addEventListener("keydown", (event) => {
+  if (!typingAllowed(event)) return;
+  const onControl = event.target instanceof HTMLElement && event.target.closest("button, a");
+  if (/^[a-z]$/i.test(event.key)) {
+    const letters = typed + event.key.toUpperCase();
+    if (letters.length < 2) {
+      typed = letters;
+      return render();
+    }
+    const tile = tileFor(letters);
+    typed = "";
+    if (!tile) return render(); // no such tile left: the two letters are dropped
+    // A tile clicked earlier keeps the focus, and Enter on it would pick it again: typing takes the focus
+    // off the grid, so Enter submits the word.
+    if (grid.contains(document.activeElement)) document.activeElement.blur();
+    toggle(Number(tile.dataset.row), Number(tile.dataset.col));
+  } else if (event.key === "Backspace") {
+    event.preventDefault(); // some browsers go back a page
+    if (typed) typed = "";
+    else if (selection.length) return toggle(...selection[selection.length - 1]);
+    render();
+  } else if (event.key === "Enter" && !onControl) { // on a focused button or tile, Enter presses it, as ever
+    typed = "";
+    submitButton.click();
+  } else if (event.key === "Escape" && (typed || selection.length)) {
+    clearButton.click();
+  }
 });
 
 byTestId("won-close").addEventListener("click", () => {
@@ -251,6 +304,7 @@ byTestId("won-close").addEventListener("click", () => {
 
 clearButton.addEventListener("click", () => {
   selection = [];
+  typed = "";
   render();
   if (game) logEvent({ type: "selection_cleared", game_id: game.game_id });
 });
@@ -305,6 +359,7 @@ submitButton.addEventListener("click", async () => {
     }
   } finally {
     selection = [];
+    typed = "";
     busy = false;
     render();
     landed = false;

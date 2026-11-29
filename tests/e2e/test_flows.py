@@ -63,7 +63,7 @@ def test_flow_3_undo_and_clear_send_nothing(game_page: Page) -> None:
         tile(game_page, rc).click()
     expect(game_page.locator("#preview")).to_have_text("→ GENE")
     game_page.locator(SEL.format("clear")).click()
-    expect(game_page.locator("#preview")).to_have_text("Click tiles to build a word")
+    expect(game_page.locator("#preview")).to_have_text("Click or type tiles to build a word")
     expect(game_page.locator('.tile[data-state="selected"]')).to_have_count(0)
     assert api_calls == []
 
@@ -795,3 +795,78 @@ def test_showing_the_answers_ends_a_replayed_day(game_page: Page) -> None:
     expect(game_page.locator(SEL.format("over-reason"))).to_have_text("Sat 10 Oct, replayed · You ended the game · STRONG × MEANING")
     expect(game_page.locator(f'{SEL.format("missed")} li')).to_have_text(["GENERATION25", "SAGE4"])
     expect(game_page.locator(SEL.format("over-score"))).to_have_text("0")
+
+
+# --- typing on desktop (U4) ---
+
+def picked(page: Page) -> list[str]:
+    return page.locator('.tile[data-state="selected"]').evaluate_all(
+        "(els) => els.sort((a, b) => a.dataset.order - b.dataset.order).map((el) => `${el.textContent}@${el.dataset.row},${el.dataset.col}`)")
+
+
+def test_gear_is_spelled_by_typing(game_page: Page) -> None:
+    preview = game_page.locator("#preview")
+    game_page.keyboard.press("g")
+    expect(preview).to_have_text("→ G…")  # the first letter of a pair waits for the second
+    game_page.keyboard.type("ear")
+    expect(preview).to_have_text("→ GEAR")
+    assert picked(game_page) == ["GE@4,0", "AR@5,1"]
+    game_page.keyboard.press("Enter")
+    expect(game_page.locator(SEL.format("score"))).to_have_text("4")
+    expect(game_page.locator(SEL.format("found-list")).locator("li")).to_have_text(["GEAR4"])
+
+    game_page.keyboard.type("GMgmgm")  # the pair is on the grid twice: the first one not picked yet, then none left
+    assert picked(game_page) == ["GM@2,0", "GM@3,0"]
+    game_page.keyboard.type("zz")  # no such tile
+    expect(preview).to_have_text("→ GMGM")
+    game_page.keyboard.press("n")
+    game_page.keyboard.press("Backspace")  # first the waiting letter,
+    expect(preview).to_have_text("→ GMGM")
+    game_page.keyboard.press("Backspace")  # then the last tile
+    assert picked(game_page) == ["GM@2,0"]
+    game_page.keyboard.press("Escape")
+    expect(game_page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(preview).to_have_text("Click or type tiles to build a word")
+
+    tile(game_page, GE).click()  # mouse and keys together: the clicked tile has the focus,
+    game_page.keyboard.type("ar")  # typing takes it off the grid,
+    game_page.keyboard.press("Enter")  # so Enter submits and doesn't press the tile again
+    expect(game_page.locator("#toast-title")).to_have_text("GEAR is already in your list")
+    game_page.keyboard.press("Tab")  # keyboard focus on a tile: Enter picks it, as it always did
+    focused = game_page.locator(".tile:focus")
+    expect(focused).to_have_count(1)
+    game_page.keyboard.press("Enter")
+    expect(focused).to_have_attribute("data-state", "selected")
+    game_page.locator("body").click(position={"x": 5, "y": 5})
+    game_page.keyboard.press("Escape")
+
+    game_page.keyboard.press("Control+g")  # shortcuts with a modifier are left to the browser
+    game_page.keyboard.press("e")
+    expect(preview).to_have_text("→ E…")
+
+
+def test_typing_is_off_in_text_fields_dialogs_and_on_other_screens(page: Page, live_server, console_errors) -> None:
+    page.goto(live_server.base_url + "/")
+    page.locator("#nick").press_sequentially("Gear")  # the nickname field takes its letters itself
+    expect(page.locator("#nick")).to_have_value("Gear")
+    page.keyboard.press("Enter")  # and Enter sends the form
+    expect(page.locator("#help")).to_be_visible()
+    page.keyboard.type("gear")  # the rules are open: nothing is picked behind them
+    page.keyboard.press("Escape")
+    expect(page.locator("#help")).to_be_hidden()
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator("#preview")).to_have_text("Click or type tiles to build a word")
+
+    page.keyboard.type("gear")
+    page.locator(SEL.format("clear")).focus()
+    page.keyboard.press("Enter")  # Enter on a focused button presses that button, here Clear
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator(SEL.format("score"))).to_have_text("0")
+
+    page.locator(SEL.format("boards-open")).click()
+    page.keyboard.type("gear")  # on the leaderboards
+    page.keyboard.press("Enter")
+    page.locator(SEL.format("boards-back")).click()
+    expect(page.locator('.tile[data-state="selected"]')).to_have_count(0)
+    expect(page.locator(SEL.format("score"))).to_have_text("0")
+    assert console_errors == []

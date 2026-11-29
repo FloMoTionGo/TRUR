@@ -785,9 +785,11 @@ Built as mode `archive` in the API and as a daily game with `archive = 1` in the
 
 ### U4: Typing on desktop
 **Description:** Typing two letters selects the matching tile (the first unused one when a pair exists twice), Backspace removes the last tile, Enter submits, Escape clears. Off while a text field has focus.
+
+Built for the solo game. A typed first letter shows in the word well as "G…" until the second comes. Two letters that match no free tile are dropped. Keys with Ctrl, Alt or the Windows/Command key are left to the browser, and Enter on a focused button or tile presses it, as before; typing a tile takes the focus off a tile clicked earlier, so Enter then submits.
 **Acceptance criteria:**
-- [ ] No global shortcut fires while the nickname field or a dialog has focus
-- [ ] An E2E flow spells GEAR by typing
+- [x] No global shortcut fires while the nickname field or a dialog has focus (nor on another screen)
+- [x] An E2E flow spells GEAR by typing
 
 **Dependencies:** none · **Files:** web/js/game.js, tests/e2e/test_flows.py · **Scope:** S
 

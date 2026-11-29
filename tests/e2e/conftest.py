@@ -56,6 +56,8 @@ class FakeApi:
     board: list[tuple[str, int]] = field(default_factory=list)  # (nickname, score), best first
     day_game: str | None = "daily"   # the player's game on a past day: "daily", "archive", "open" or None (not played)
     match_view: dict | None = None   # the MatchView of a queue or match the player is in (docs/multiplayer.md §6.4)
+    group: dict | None = None        # the player's friends group, as /api/friends sends it (todo L7)
+    group_code: str = "ABC234"       # the code that joins; any other is a 404
     match_results: dict | None = None  # the results of the match a "#match/<id>" link names
     players: int | None = None       # a closed day's player count: the answers then carry a share per word
     rarest: dict | None = None       # the statistics' rarest find
@@ -135,6 +137,18 @@ class FakeApi:
             return route.fulfill(json={"nickname": self.nickname})
         if request.method == "GET" and path == "/api/users/me/stats":
             return route.fulfill(json=self.stats())
+        if path == "/api/friends" and request.method == "GET":
+            return route.fulfill(json={"group": self.group})
+        if path in ("/api/friends", "/api/friends/join") and request.method == "POST":
+            typed = json.loads(request.post_data).get("code", self.group_code).upper().replace("-", "").strip()
+            if typed != self.group_code:
+                return route.fulfill(status=404, json={"error": {"code": "no_group", "message": "No group has that code."}})
+            me = {"rank": 1, "nickname": self.nickname, "today": None, "days_won": 0, "you": True}
+            self.group = {"code": self.group_code, "date": "2026-10-11", "month": "2026-10", "max_members": 20, "members": [me]}
+            return route.fulfill(status=201, json={"code": self.group_code}) if path == "/api/friends" else route.fulfill(status=204)
+        if path == "/api/friends/leave" and request.method == "POST":
+            self.group = None
+            return route.fulfill(status=204)
         if request.method == "POST" and path == "/api/users":
             self.nickname = json.loads(request.post_data)["nickname"]
             return route.fulfill(status=201, json={"nickname": self.nickname})
@@ -202,7 +216,8 @@ def watch_errors(page: Page) -> list[str]:
         # midnight UTC and 404 for a day without a challenge, and the screen shows that as text.
         expected_401 = "status of 401" in msg.text and url.endswith("/api/users/me")
         expected_answers = re.search(r"status of 40[34]\b", msg.text) and re.search(r"/api/daily/[^/]+(/answers)?$", url)
-        if msg.type == "error" and not expected_401 and not expected_answers:
+        expected_code = "status of 404" in msg.text and url.endswith("/api/friends/join")  # a wrong group code, shown as text
+        if msg.type == "error" and not expected_401 and not expected_answers and not expected_code:
             errors.append(msg.text)
 
     page.on("console", on_console)

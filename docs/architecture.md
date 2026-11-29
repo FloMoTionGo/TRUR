@@ -366,6 +366,10 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 | `POST /api/events` | `{"events":[Event, …]}`, 1–50 events | 204 | 401; 404 if any `game_id` isn't the player's (the whole batch is dropped); 429 (1 per second per player) |
 | `GET /api/rankings?mode=&month=` | `mode` required; `month` is `YYYY-MM` and defaults to the current UTC month | 200 `{"mode","month","entries":[BoardRow]}`, the top `BOARD_LIMIT` | 422 |
 | `GET /api/rankings/daily?date=` | ISO date, defaults to today (UTC) | 200 `{"date","entries":[BoardRow]}` | 422 |
+| `GET /api/friends` | – | 200 `{"group": null}` or `{"group": {"code","date","month","max_members","members":[{"rank","nickname","today","days_won","you"}]}}`: the caller's own group only (todo L7, `trur/friends.py`) | 401 |
+| `POST /api/friends` | `{}` | 201 `{"code"}`: a new group with the caller in it | 401, 409 `already_in_group`, 429 |
+| `POST /api/friends/join` | `{"code": str}` | 204. Every try counts against the player and the IP, right or wrong | 401, 404 `no_group` (wrong and malformed codes alike), 409 `already_in_group` / `group_full`, 429 |
+| `POST /api/friends/leave` | `{}` | 204, also without a group. The last member takes the group and its code along | 401 |
 | `GET /healthz` | – | 200 `{"ok":true}` after a `SELECT 1`; not rate-limited | 500 |
 
 **Multiplayer routes** (built after go-live). Full shapes, errors and stream events are in [multiplayer.md §6.4–§6.5](multiplayer.md#64-api-contract); they're listed here so the route inventory (S11) stays complete.

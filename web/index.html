@@ -213,8 +213,50 @@
         <button type="button" role="tab" data-tab="free" aria-selected="true" aria-controls="boards-table">Free · month</button>
         <button type="button" role="tab" data-tab="daily" aria-selected="false" aria-controls="boards-table">Daily · month</button>
         <button type="button" role="tab" data-tab="today" aria-selected="false" aria-controls="boards-table">Today’s daily</button>
+        <button type="button" role="tab" data-tab="friends" aria-selected="false" aria-controls="boards-friends">Friends</button>
         <button type="button" role="tab" data-tab="you" aria-selected="false" aria-controls="boards-you">You</button>
       </div>
+      <section class="boards-friends" id="boards-friends" aria-label="Friends board" hidden>
+        <div class="friends-none" data-testid="friends-none">
+          <p class="save-text">Compare your daily scores in a small group. Start a group and pass its code on, or join with a code a friend gave you. You can be in one group at a time.</p>
+          <button type="button" class="button button-primary" data-testid="friends-new">Start a group</button>
+          <form class="nick-form friends-join" id="friends-join" novalidate>
+            <label for="friends-code">A friend’s code</label>
+            <div class="nick-row">
+              <input id="friends-code" name="code" type="text" maxlength="12" placeholder="ABC-234" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+              <button type="submit" class="button" data-testid="friends-join-submit">Join</button>
+            </div>
+          </form>
+        </div>
+        <div class="friends-group" data-testid="friends-group" hidden>
+          <div class="friends-head">
+            <div class="friends-code">
+              <span class="save-text">Group code</span>
+              <strong class="save-code" data-testid="friends-code-shown"></strong>
+            </div>
+            <button type="button" class="button" data-testid="friends-copy">Copy</button>
+            <span class="boards-hint" data-testid="friends-size"></span>
+          </div>
+          <div class="friends-scroll">
+            <table class="boards-table friends-table">
+              <thead>
+                <tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Today</th><th scope="col">Days won</th></tr>
+              </thead>
+              <tbody data-testid="friends-rows"></tbody>
+            </table>
+          </div>
+          <p class="save-text">Days won this month: the day’s best daily score in the group, shared on a tie. Today counts once it is over.</p>
+          <div class="friends-foot">
+            <button type="button" class="link-button" data-testid="friends-leave">Leave this group</button>
+            <span class="friends-sure" data-testid="friends-leave-sure" hidden>
+              <span>Leave the group?</span>
+              <button type="button" class="button" data-testid="friends-leave-yes">Leave</button>
+              <button type="button" class="button" data-testid="friends-leave-no">Stay</button>
+            </span>
+          </div>
+        </div>
+        <p class="nick-error" data-testid="friends-error" role="alert" hidden></p>
+      </section>
       <section class="boards-you" id="boards-you" aria-label="Your daily record" hidden>
         <div class="stats" data-testid="stats-you"></div>
         <div class="save" data-testid="save">

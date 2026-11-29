@@ -54,6 +54,11 @@ export const api = {
   // a past day without its answers, and whether the player has a game on it; then that day replayed (L6)
   daySummary: (day) => request("GET", `/api/daily/${encodeURIComponent(day)}`),
   archiveGame: (day) => request("POST", "/api/games", { mode: "archive", date: day }),
+  // the friends board (L7): the caller's group or {group: null}
+  friends: () => request("GET", "/api/friends"),
+  newGroup: () => request("POST", "/api/friends", {}),
+  joinGroup: (code) => request("POST", "/api/friends/join", { code }),
+  leaveGroup: () => request("POST", "/api/friends/leave", {}),
   // month / day null → the server's current month / today (UTC)
   monthlyBoard: (mode, month) =>
     request("GET", `/api/rankings?mode=${encodeURIComponent(mode)}${month ? `&month=${encodeURIComponent(month)}` : ""}`),

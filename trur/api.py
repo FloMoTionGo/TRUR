@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Receive, Scope, Send
 
-from trur import auth, daily, db, games, match, rankings, stats
+from trur import auth, daily, db, friends, games, match, rankings, stats
 from trur.config import Settings
 from trur.errors import ApiError
 from trur.lobby import TERMINAL, Item, Lobby, public_results
@@ -113,6 +113,12 @@ class Recovery(Strict):
 
     nickname: Annotated[str, Field(max_length=64)]
     code: Annotated[str, Field(max_length=128)]
+
+
+class GroupCode(Strict):
+    """A friends group's code as typed. Capped well above its real length; friends.join checks it."""
+
+    code: Annotated[str, Field(max_length=32)]
 
 
 GameMode = Literal["free", "daily"]
@@ -356,6 +362,35 @@ def my_stats(request: Request, player: Player, conn_ro: ConnRo, s: Cfg, now: Now
     since = today - timedelta(days=stats.RECENT_DAYS - 1)  # the days the panel shows
     rarest = daily.rarest_found(conn_ro, request.app.state.rarity, player["id"], today, since, s.rarity_min_players)
     return {**stats.daily_stats(conn_ro, player["id"], today), "rarest": rarest, "server_time": db.iso(now)}
+
+
+# --- the friends board (todo L7): the caller's own group only, and never a group id as input (S2) ---
+
+@router.get("/api/friends")
+def friends_board(player: Player, conn: Conn, conn_ro: ConnRo, s: Cfg, lex: Lex, now: Now) -> dict:
+    games.sweep_abandoned(conn, lex, s, now)
+    return {"group": friends.board(conn_ro, player["id"], now.date(), s.friends_max_members)}
+
+
+@router.post("/api/friends", status_code=201, dependencies=POST)
+def new_group(body: EndGame, conn: Conn, s: Cfg, player: Player, rng: Rng, now: Now, limiter: Limiter) -> dict:
+    limiter.check(f"groups:{player['id']}", s.rl_groups_per_player_hour, 3600)
+    return {"code": friends.create(conn, player["id"], rng, now)}
+
+
+@router.post("/api/friends/join", status_code=204, dependencies=POST)
+def join_group(body: GroupCode, request: Request, conn: Conn, s: Cfg, player: Player, now: Now, limiter: Limiter) -> Response:
+    """Every try counts, right or wrong, per player and per IP: the code is all that guards a group."""
+    limiter.check(f"group-joins:{player['id']}", s.rl_group_joins_per_player_hour, 3600)
+    limiter.check(f"group-joins-ip:{client_ip(request, s.trust_fly_client_ip)}", s.rl_group_joins_per_ip_hour, 3600)
+    friends.join(conn, player["id"], body.code, s.friends_max_members, now)
+    return Response(status_code=204)
+
+
+@router.post("/api/friends/leave", status_code=204, dependencies=POST)
+def leave_group(body: EndGame, conn: Conn, player: Player) -> Response:
+    friends.leave(conn, player["id"])
+    return Response(status_code=204)
 
 
 @router.post("/api/events", status_code=204, dependencies=POST)

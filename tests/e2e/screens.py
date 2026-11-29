@@ -60,6 +60,18 @@ def open_you(page: Page) -> None:
     page.get_by_role("tab", name="You").click()
 
 
+def open_friends(page: Page) -> None:
+    page.locator(SEL.format("boards-open")).click()
+    page.get_by_role("tab", name="Friends").click()
+
+
+def friends(api: FakeApi) -> None:
+    """A group of four: a shared first place, a member who hasn't played today, and the player in the middle."""
+    members = [(1, "Mira", 41, 4), (1, "Tester", 25, 4), (3, "Jonas", None, 2), (4, "Ada", 9, 0)]
+    api.group = {"code": "ABC234", "date": "2026-10-11", "month": "2026-10", "max_members": 20,
+                 "members": [{"rank": r, "nickname": n, "today": t, "days_won": d, "you": n == "Tester"} for r, n, t, d in members]}
+
+
 def unplayed(api: FakeApi) -> None:
     """Past answers for a day the player has no game on: the choice to play it comes first (L6)."""
     answers(api)
@@ -168,6 +180,8 @@ STATES = {
     "match": State("#m-grid .tile", setup=running),
     "vote": State(f'{SEL.format("vote-cands")} li', setup=voting),
     "results": State(f'{SEL.format("res-players")} li', setup=results, path=f"/#match/{MATCH_ID}"),
+    "boards-friends": State(f'{SEL.format("friends-rows")} tr', setup=friends, act=open_friends),
+    "friends-none": State(SEL.format("friends-new"), act=open_friends),
     "boards-you": State(f'{SEL.format("stats-you")} [data-stat]', setup=lambda api: daily(api, over=True), act=open_you),
 }
 

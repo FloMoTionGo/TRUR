@@ -182,6 +182,13 @@ CREATE TABLE group_members (
 ) STRICT;
 CREATE INDEX group_members_group ON group_members(group_id);
 """,
+    # 7: hints (todo H1). A game keeps the hints it was started with as a bit mask (trur/hints.py); the
+    # board cache keeps whether the best score was played with any, so its row can be marked.
+    """
+ALTER TABLE games ADD COLUMN hints INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE rankings ADD COLUMN hints INTEGER NOT NULL DEFAULT 0 CHECK (hints IN (0,1));
+ALTER TABLE matches ADD COLUMN hints INTEGER NOT NULL DEFAULT 0;
+""",
 )
 
 # --- the authorizer (S1, second line of defence) ---

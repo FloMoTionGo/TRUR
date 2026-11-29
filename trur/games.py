@@ -12,7 +12,7 @@ import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal, TypedDict
 
-from trur import daily, db, rankings
+from trur import daily, db, hints, rankings
 from trur.config import Settings
 from trur.errors import ApiError
 from trur.solver import MAX_TRIES, Lexicon, Tile, is_win_word, pick_pair, points, word_from_tiles
@@ -74,6 +74,8 @@ class GameState(TypedDict):
     game_over: bool
     missed_words: list[str] | None  # free play only, once the game is over
     ranks: list[Rank] | None  # None for games from before ranks existed
+    hints: list[hints.Name]  # what the game was started with (todo H1); never on a daily game
+    hint_grids: hints.Grids | None  # the numbers those hints show, for the words still to find
 
 
 class SubmitResult(TypedDict):
@@ -87,12 +89,14 @@ class SubmitResult(TypedDict):
     won: bool
     game_over: bool
     missed_words: list[str] | None
+    hint_grids: hints.Grids | None  # after this word
 
 
 def create_game(
-    conn: sqlite3.Connection, lex: Lexicon, s: Settings, rng: random.Random, user_id: str, mode: Mode, now: datetime
+    conn: sqlite3.Connection, lex: Lexicon, s: Settings, rng: random.Random, user_id: str, mode: Mode, now: datetime,
+    hint_mask: int = 0,
 ) -> tuple[GameState, bool]:
-    """Start a game. The bool is True when a game was created.
+    """Start a game. The bool is True when a game was created. `hint_mask` is for free play only.
 
     Free: a new game, ending the player's open one as `replaced`. Daily: today's game, created on the
     first call and returned (open or over) on every later one, so each player gets one per day.
@@ -129,11 +133,11 @@ def create_game(
         if open_game is not None:
             _end(conn, lex, s, open_game, "replaced", now)
         conn.execute(
-            "INSERT INTO games (id, user_id, mode, word1, word2, total_words, total_points, started_at) "
-            "VALUES (?, ?, 'free', ?, ?, ?, ?, ?)",
-            (game_id, user_id, word1, word2, len(answers), total_points(answers), db.iso(now)),
+            "INSERT INTO games (id, user_id, mode, word1, word2, total_words, total_points, started_at, hints) "
+            "VALUES (?, ?, 'free', ?, ?, ?, ?, ?, ?)",
+            (game_id, user_id, word1, word2, len(answers), total_points(answers), db.iso(now), hint_mask),
         )
-        _log_event(conn, user_id, game_id, "game_started", {"mode": "free"}, now)
+        _log_event(conn, user_id, game_id, "game_started", _started("free", hint_mask), now)
         game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
         return _state(conn, lex, game), True
 
@@ -164,12 +168,12 @@ def _daily_game(
 
 
 def archive_game(
-    conn: sqlite3.Connection, lex: Lexicon, s: Settings, user_id: str, day: date, now: datetime
+    conn: sqlite3.Connection, lex: Lexicon, s: Settings, user_id: str, day: date, now: datetime, hint_mask: int = 0
 ) -> tuple[GameState, bool]:
     """Replay a past day's pair (todo L6). The bool is True when a game was created.
 
     Only for a day the player has no game on: a day played live can't be replayed, and an archive game
-    that is over stays over. An open one is returned as it is. Starting one ends the player's other open
+    that is over stays over. An open one is returned as it is, with the hints it has. Starting one ends the player's other open
     archive game, so there is one at a time. It reaches no board, no streak and no rarity share.
     """
     sweep_abandoned(conn, lex, s, now, user_id)
@@ -193,11 +197,11 @@ def archive_game(
         game_id = str(uuid.uuid4())
         answers = lex.solve(entry.word1, entry.word2)
         conn.execute(
-            "INSERT INTO games (id, user_id, mode, daily_date, word1, word2, total_words, total_points, started_at, archive)"
-            " VALUES (?, ?, 'daily', ?, ?, ?, ?, ?, ?, 1)",
-            (game_id, user_id, day.isoformat(), entry.word1, entry.word2, len(answers), total_points(answers), db.iso(now)),
+            "INSERT INTO games (id, user_id, mode, daily_date, word1, word2, total_words, total_points, started_at, archive, hints)"
+            " VALUES (?, ?, 'daily', ?, ?, ?, ?, ?, ?, 1, ?)",
+            (game_id, user_id, day.isoformat(), entry.word1, entry.word2, len(answers), total_points(answers), db.iso(now), hint_mask),
         )
-        _log_event(conn, user_id, game_id, "game_started", {"mode": "archive"}, now)
+        _log_event(conn, user_id, game_id, "game_started", _started("archive", hint_mask), now)
         game = conn.execute("SELECT * FROM games WHERE id = ?", (game_id,)).fetchone()
         return _state(conn, lex, game), True
 
@@ -393,6 +397,7 @@ def _check_word(
         "won": state["won"],
         "game_over": state["game_over"],
         "missed_words": state["missed_words"],
+        "hint_grids": state["hint_grids"],
     }
 
 
@@ -413,6 +418,11 @@ def _end(conn: sqlite3.Connection, lex: Lexicon, s: Settings, game: sqlite3.Row,
     ended = conn.execute("SELECT score, flagged FROM games WHERE id = ?", (game["id"],)).fetchone()
     payload = {"reason": reason, "score": ended["score"], "flagged": bool(ended["flagged"])}
     _log_event(conn, game["user_id"], game["id"], "game_ended", payload, now)
+
+
+def _started(mode: str, hint_mask: int) -> dict:
+    """The game_started payload: hints are named only when there are some."""
+    return {"mode": mode, "hints": hints.from_mask(hint_mask)} if hint_mask else {"mode": mode}
 
 
 def _log_event(
@@ -449,6 +459,10 @@ def _state(conn: sqlite3.Connection, lex: Lexicon, game: sqlite3.Row) -> GameSta
         # a past day's answers are public, so an archive game lists what was missed, as free play does
         "missed_words": _missed(lex, game, found) if over and (game["mode"] == "free" or game["archive"]) else None,
         "ranks": rank_thresholds(game["total_points"]),  # from the stored total, as total_words is
+        "hints": hints.from_mask(game["hints"]),
+        # solved only for a game with hints, so a game without them costs what it did before
+        "hint_grids": hints.grids(game["hints"], game["word1"], game["word2"], lex.solve(game["word1"], game["word2"]),
+                                  [f["word"] for f in found]) if game["hints"] else None,
     }
 
 

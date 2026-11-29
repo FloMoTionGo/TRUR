@@ -160,7 +160,7 @@ def test_monthly_board_keeps_each_players_best_game(
 def test_board_response_shape(player: Player, client: TestClient, db_path: Path) -> None:
     finish(player("Alice"), db_path, 12)
     monthly = client.get(MONTHLY, params={"mode": "free"}).json()
-    assert monthly == {"mode": "free", "month": "2026-10", "entries": [{"rank": 1, "nickname": "Alice", "score": 12}]}
+    assert monthly == {"mode": "free", "month": "2026-10", "entries": [{"rank": 1, "nickname": "Alice", "score": 12, "hints": False}]}
     assert client.get(DAILY).json() == {"date": "2026-10-11", "entries": []}  # date defaults to today (UTC)
 
 
@@ -283,7 +283,7 @@ def test_board_queries_run_on_a_read_only_connection(player: Player, db_path: Pa
     finish(player("Alice"), db_path, 3)
     conn = db.connect_ro(db_path)
     try:
-        assert rankings.monthly_board(conn, "free", "2026-10", 100) == [{"rank": 1, "nickname": "Alice", "score": 3}]
+        assert rankings.monthly_board(conn, "free", "2026-10", 100) == [{"rank": 1, "nickname": "Alice", "score": 3, "hints": False}]
         assert rankings.daily_board(conn, date(2026, 10, 11), 100) == []
     finally:
         conn.close()

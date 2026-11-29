@@ -20,11 +20,11 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Receive, Scope, Send
 
-from trur import auth, daily, db, friends, games, match, rankings, stats
+from trur import auth, daily, db, friends, games, hints, match, rankings, stats
 from trur.config import Settings
 from trur.errors import ApiError
 from trur.lobby import TERMINAL, Item, Lobby, public_results
@@ -124,11 +124,28 @@ class GroupCode(Strict):
 GameMode = Literal["free", "daily"]
 
 
+def _no_repeated_hint(names: list[str]) -> list[str]:
+    if len(set(names)) != len(names):
+        raise ValueError("a hint is named twice")
+    return names
+
+
+# Hints to start a game with (todo H1): each name once at most.
+HintList = Annotated[list[hints.Name], Field(max_length=len(hints.NAMES)), AfterValidator(_no_repeated_hint)]
+
+
 class NewGame(Strict):
     """`date` only with mode "archive": the past day to replay (todo L6)."""
 
     mode: Literal["free", "daily", "archive"]
     date: Annotated[str | None, Field(max_length=10)] = None
+    hints: HintList = []
+
+
+class QueueJoin(Strict):
+    """The hints a player opens a match with, or the ones of the forming match they agree to (todo H1)."""
+
+    hints: HintList = []
 
 
 Coord = Annotated[int, Field(ge=0, le=9)]
@@ -253,11 +270,14 @@ def new_game(
 ) -> dict:
     if (body.mode == "archive") != (body.date is not None):
         raise ApiError(422, "invalid_request", "A date goes with the archive mode, and only with it.")
+    if body.mode == "daily" and body.hints:
+        raise ApiError(422, "invalid_request", "The daily challenge is played without hints.")
     limiter.check(f"games:{player['id']}", s.rl_games_per_player_hour, 3600)
+    mask = hints.to_mask(body.hints)
     if body.mode == "archive":
-        state, created = games.archive_game(conn, lex, s, player["id"], parse_day(body.date), now)
+        state, created = games.archive_game(conn, lex, s, player["id"], parse_day(body.date), now, mask)
     else:
-        state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now)
+        state, created = games.create_game(conn, lex, s, rng, player["id"], body.mode, now, mask)
     response.status_code = 201 if created else 200
     return state
 

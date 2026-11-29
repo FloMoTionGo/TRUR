@@ -23,7 +23,7 @@ CURRENT = "/api/games/current?mode=free"
 GARDEN_WORDS = ("AMAM", "DEARER", "DEER", "GEAR", "GENRES", "NEAR", "NEARER", "RERUNS", "RUNE")
 STATE_KEYS = {
     "game_id", "mode", "daily_date", "word1", "word2", "tries_left", "total_words",
-    "found", "found_count", "score", "won", "game_over", "missed_words", "ranks",
+    "found", "found_count", "score", "won", "game_over", "missed_words", "ranks", "hints", "hint_grids",
 }
 # GARDEN × SUMMER holds 56 points: 5, 15, 30, 50 and 70 % of them, rounded up
 GARDEN_RANKS = [{"name": "Apprentice", "points": 3}, {"name": "Builder", "points": 9}, {"name": "Crafter", "points": 17},
@@ -62,7 +62,7 @@ def test_create_free_game(alice: TestClient) -> None:
     assert game == {
         "game_id": game["game_id"], "mode": "free", "daily_date": None, "word1": "GARDEN", "word2": "SUMMER",
         "tries_left": 3, "total_words": 9, "found": [], "found_count": 0, "score": 0, "won": False,
-        "game_over": False, "missed_words": None, "ranks": GARDEN_RANKS,
+        "game_over": False, "missed_words": None, "ranks": GARDEN_RANKS, "hints": [], "hint_grids": None,
     }
     assert not any(word in r.text for word in GARDEN_WORDS)  # no answers in the body (S12)
 
@@ -219,7 +219,7 @@ TILES = {
 }
 WRONG = {"GSAS": [[0, 0], [0, 1]], "GSGU": [[0, 0], [1, 0]], "RSDS": [[0, 2], [0, 3]]}
 RESULT_KEYS = {
-    "status", "word", "points", "score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words",
+    "status", "word", "points", "score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words", "hint_grids",
 }
 
 
@@ -243,7 +243,7 @@ def test_accepted_word(alice: TestClient, game: dict, db_path: Path) -> None:
     assert set(result) == RESULT_KEYS
     assert result == {
         "status": "accepted", "word": "GEAR", "points": 4, "score": 4, "tries_left": 3, "found_count": 1,
-        "total_words": 9, "won": False, "game_over": False, "missed_words": None,
+        "total_words": 9, "won": False, "game_over": False, "missed_words": None, "hint_grids": None,
     }
     assert rows(db_path, "SELECT game_mode, word, is_valid, points, submitted_at, month FROM submissions") == [
         ("free", "GEAR", 1, 4, "2026-10-11T12:00:00.000000Z", "2026-10")

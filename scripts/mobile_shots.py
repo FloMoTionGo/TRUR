@@ -18,6 +18,7 @@ from pathlib import Path
 
 from tests.e2e.devices import BY_ID, DEVICES, Device
 from tests.e2e.screens import PHONE_STATES, STATES, State, reach
+from trur.app import ASSETS
 
 ROOT = Path(__file__).resolve().parent.parent
 SCREENS = {**STATES, **PHONE_STATES}
@@ -28,6 +29,11 @@ TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", 
 
 class _Static(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, **TYPES}
+
+    def translate_path(self, path: str) -> str:
+        """The page loads its files under the app's asset prefix (trur/app.py): the same files."""
+        prefix = f"/{ASSETS}/"
+        return super().translate_path("/" + path[len(prefix):] if path.startswith(prefix) else path)
 
     def log_message(self, *args) -> None:  # quiet
         pass

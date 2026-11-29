@@ -2,7 +2,7 @@
 
 How the game gets a portrait-first phone layout. The 640×640 desktop layout doesn't change.
 
-Status: **planned, nothing built yet.** This started as a proposal (`tasks/mobile-plan.md`). On 2026-10-13 it was reviewed by three agents (architecture, test engineering, UX and accessibility) and checked against the code, and the owner's decisions were applied. The tasks are **P1–P17** in [tasks/todo.md](../tasks/todo.md#phase-9-phones), and the tests are in [test-strategy.md §7](test-strategy.md#7-phones).
+Status: **built, P1–P14 (2026-11-29).** Portrait phones from 320 px, landscape phones and short desktop windows, with the tests of [test-strategy.md §7](test-strategy.md#7-phones). Still open: the real-device checklist of P16 and the owner's look at a phone, and the optional home-screen install (P17), which waits for the R6 decision. What was built differs from the plan below in three places: (1) there was no separate P9 design round: P10–P12 were built on the Toy Blocks look, which the owner chose for the whole game; (2) rejected toasts keep their 3.2 s on phones, because the next tap dismisses them and the alert region repeats the text; (3) the phone rules apply to every view under 640 px high as well, and the landscape block only rearranges them (§4 below describes two blocks that never overlap). The rest of this page is the plan as it was reviewed on 2026-10-13: the tasks are **P1–P17** in [tasks/todo.md](../tasks/todo.md#phase-9-phones).
 
 **Why this is needed.** Today `.app` is a fixed 640×640 box (app.css:68–77). `game.js` sizes tiles from hard-coded constants (`GRID_WIDTH` 410, `GRID_HEIGHT` 470, `WON_HEIGHT` 70). On a 360-px phone:
 

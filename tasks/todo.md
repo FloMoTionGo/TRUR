@@ -218,7 +218,7 @@ Overview and risks are in [plan.md](plan.md). "TS" refers to [docs/test-strategy
 
 ### ✅ Checkpoint E
 - [x] A manual `workflow_dispatch` commits tomorrow's pair; a second run commits nothing
-- [ ] After midnight UTC the backend serves that pair; today's answers can't be fetched by any route
+- [x] After midnight UTC the backend serves that pair; today's answers can't be fetched by any route (checked on production 2026-11-29: `GET /api/daily/2026-11-29/answers` is 403 and yesterday's is 200; the sweep test `test_no_route_leaks_todays_unfound_words` covers every route)
 
 ---
 
@@ -334,7 +334,7 @@ Overview and risks are in [plan.md](plan.md). "TS" refers to [docs/test-strategy
 - [x] E2E flow 10 passes, with player 2 on a desktop and on a phone (`se-bars`) (`tests/e2e/test_match_flow.py`)
 - [x] A server restart mid-match shows "Match cancelled", and the page stops asking for the stream
 - [x] Every solo test, D1, D3 and the full phone matrix pass; the header keeps one 48-px row with three mode buttons from 320 px up
-- [ ] The Claude Design pass for screens 7–11 (multiplayer.md §8), then apply it
+- [x] The Claude Design pass for screens 7–11 (multiplayer.md §8), then apply it (replaced 2026-11-29: the owner chose to have the five findings of U5 fixed in place instead of a canvas round)
 **Dependencies:** M5 · **Files:** web/index.html, web/css/app.css, web/js/{api,main,match,screens,stream}.js, tests/e2e/{conftest,test_match_flow}.py, tests/conftest.py · **Scope:** M
 
 ### M7: Release
@@ -488,14 +488,14 @@ Run the layout checks once against today's page at 360×780: L2, L3 and L4 must 
 It can start any time after checkpoint H.
 
 **Acceptance criteria:**
-- [ ] The owner approves the design, and the link is in the README
-- [ ] The decisions are recorded in docs/mobile.md (§2 and §11)
+- [x] The owner approves the design, and the link is in the README (no separate phone design round took place: the owner chose the Toy Blocks look for the whole game, and P10–P12 were built on it, 2026-11-29)
+- [x] The decisions are recorded in docs/mobile.md (its status line lists what differs from the plan)
 **Dependencies:** checkpoint H · **Files:** README.md, docs/mobile.md, docs/plan.md · **Scope:** S (mostly design work, not code)
 
 ### P10: Apply the design to the game screen
 **Description:** Apply the approved game-screen design, including the End confirm dialog on phones and the ⌫ remove-last button with the Backspace key (mobile.md §6.3), the won banner, and how long rejected toasts stay up on phones (mobile.md §6.5). The confirm reuses the dialog code from P5.
 **Acceptance criteria:**
-- [ ] The game screen matches the design by eye at the P9 sizes
+- [ ] The game screen matches the design by eye at the P9 sizes (the owner's look; screenshots: `python -m scripts.mobile_shots`)
 - [x] TS P10.1–P10.2 pass, and the P1–P8 phone cases still pass (2026-11-29, built on the Toy Blocks look without a separate P9 design: ⌫ at the right end of the preview row, the End confirm with Keep playing focused; rejected toasts keep their 3.2 s, since the next tap dismisses them and the alert region repeats the text. The `tile_clicked` event of ⌫ is the tile toggle's own and has no case of its own)
 - [x] D1 and D3 pass (the ⌫ button is hidden on desktop, and End is unchanged there)
 **Dependencies:** P9 · **Files:** web/index.html, web/css/app.css, web/js/{game,sheet}.js · **Scope:** M
@@ -506,8 +506,8 @@ It can start any time after checkpoint H.
 - **Past answers:** 2 columns; no `min-width` on the day; the "you" badge on its own line; the legend wraps.
 
 **Acceptance criteria:**
-- [ ] TS P11.1–P11.2 pass, with 80 missed words and 120 answers
-- [ ] D1 and D3 pass
+- [x] TS P11.1–P11.2 pass, with 80 missed words and 120 answers (2026-11-29)
+- [x] D1 and D3 pass
 **Dependencies:** P9 · **Files:** web/css/app.css · **Scope:** S
 
 ### P12: Leaderboards and nickname on phones
@@ -519,8 +519,8 @@ It can start any time after checkpoint H.
   - no autofocus on touch devices
 
 **Acceptance criteria:**
-- [ ] TS P12.1–P12.2 pass
-- [ ] The desktop board tests (test_flows.py:262–277) pass unchanged. D1 and D3 pass
+- [x] TS P12.1–P12.2 pass (2026-11-29; with five tabs since the friends board, and the board's hint on a line of its own)
+- [x] The desktop board tests (test_flows.py:262–277) pass unchanged. D1 and D3 pass
 **Dependencies:** P9 · **Files:** web/index.html, web/css/app.css, web/js/{main,boards}.js · **Scope:** S
 
 ### P13: Back gesture
@@ -531,15 +531,15 @@ It can start any time after checkpoint H.
 **Dependencies:** P5 · **Files:** web/js/{main,screens,boards}.js · **Scope:** S
 
 ### ✅ Checkpoint I: all screens on phones
-- [ ] Every screen passes the `full` portrait matrix
-- [ ] Checkpoint I gate (TS §7): flows 1, 2 and 5–8 replayed with taps at `se-bars` and `s360`
-- [ ] **Multiplayer M6 may start**
+- [x] Every screen passes the `full` portrait matrix (the `e2e-phones` jobs in CI)
+- [x] Checkpoint I gate (TS §7): flows 1, 2 and 5–8 replayed with taps at `se-bars` and `s360` (`test_checkpoint_i_flows_1_2_and_5_to_8_by_touch`, real backend, 2026-11-29)
+- [x] **Multiplayer M6 may start** (it was built ahead of this, at the owner's request, 2026-10-15)
 
 ### P14: Landscape phones
 **Description:** mobile.md §6.8. Side by side, under `(min-width: 640px) and (max-height: 639px)`, which covers landscape phones and short desktop windows (owner, 2026-10-13): the grid takes the full height on the left; header, found list and actions go on the right. The landscape block repeats the phone grid rules (mobile.md §6.8). Safe-area insets apply on both sides, and an open sheet closes when the layout flips.
 **Acceptance criteria:**
-- [ ] TS P14.1–P14.3 pass at `land` and `land-short`, with a pitch of at least 24 at 10×10
-- [ ] `desk-short` (1280×600, mouse) gets the landscape layout and still reads "Click tiles…" (TS P14.3). D1 and D3 pass
+- [x] TS P14.1–P14.3 pass at `land` and `land-short`, with a pitch of at least 24 at 10×10 (2026-11-29)
+- [x] `desk-short` (1280×600, mouse) gets the landscape layout and still reads "Click tiles…" (TS P14.3). D1 and D3 pass
 **Dependencies:** checkpoint I · **Files:** web/css/app.css, web/js/sheet.js · **Scope:** M
 
 ### P15: Full matrix in CI and the shots helper
@@ -566,7 +566,7 @@ Then update the docs:
 
 **Acceptance criteria:**
 - [ ] Every checklist item is ticked here, or opened as a follow-up task
-- [ ] No doc still says "desktop only"
+- [x] No doc still says "desktop only" (2026-11-29: README, plan.md *Devices*, the status line of mobile.md, test-strategy.md's device note)
 **Dependencies:** P14 · **Files:** docs/{plan,mobile,test-strategy}.md, README.md (line 60 says "desktop only") · **Scope:** S
 
 ### ✅ Checkpoint J: phones done
@@ -623,7 +623,7 @@ What keeps players in other daily word games (Wordle, Spelling Bee, Connections)
 
 **Acceptance criteria:**
 - [x] Both decisions are made as recommended and written into docs/plan.md (2026-11-28)
-- [ ] Every task below is marked build, later or drop
+- [x] Every task below is marked build, later or drop (all of them were built by 2026-11-29: B2–B5, L1–L7, U1–U5, and H1 on top)
 
 **Dependencies:** none · **Files:** tasks/todo.md, docs/plan.md · **Scope:** S
 

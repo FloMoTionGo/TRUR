@@ -1,6 +1,7 @@
 """Go-live: production settings, fly.toml, the Docker image's contents and the route inventory
 (TS §3 step 7; S9, S11, S12). Docker itself runs in CI's `docker` job."""
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from starlette.routing import Mount
 
 from tests.conftest import FIXTURES, ROOT, FakeClock, make_client
 from trur.api import router as api_router
-from trur.app import create_app
+from trur.app import ASSETS, create_app
 from trur.config import Settings, load_settings
 from trur.security import HSTS
 
@@ -110,9 +111,23 @@ def test_production_sends_hsts(tmp_path: Path, clock: FakeClock) -> None:
 def test_routes_are_the_api_tables_plus_static_files(tmp_path: Path, clock: FakeClock) -> None:
     assert {(m, r.path) for r in api_router.routes if isinstance(r, APIRoute) for m in r.methods} == ROUTES
     app = create_app(prod_settings(tmp_path), clock)
-    *included, static = app.routes
+    *included, assets, static = app.routes
     assert len(included) == 1  # the API router, and no docs, redoc or openapi routes
+    assert isinstance(assets, Mount) and assets.path == f"/{ASSETS}"  # the same files, where no old cached copy is
     assert isinstance(static, Mount) and static.path == ""  # web/ at /, mounted last so the API wins
+
+
+def test_the_page_loads_its_files_from_the_asset_prefix_without_caching(tmp_path: Path, clock: FakeClock) -> None:
+    """Browsers kept the files of before 2026-11-29 for days and drew the new page with the old stylesheet:
+    the page names its stylesheet, script and font under the prefix, and each answers with no-cache."""
+    page = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    linked = re.findall(r'(?:href|src)="([^"]+\.(?:css|js|woff2))"', page)
+    assert sorted(linked) == [f"{ASSETS}/css/app.css", f"{ASSETS}/fonts/fredoka-latin-var.woff2", f"{ASSETS}/js/main.js"]
+    with make_client(create_app(prod_settings(tmp_path), clock)) as c:
+        for path in [*linked, f"{ASSETS}/js/game.js"]:  # a module main.js imports resolves under the prefix too
+            r = c.get(f"/{path}")
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+        assert c.get(f"/{ASSETS}/").status_code == 404  # the prefix serves files, not a second copy of the page
 
 
 # --- the image (S9) ---

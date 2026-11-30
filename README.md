@@ -10,7 +10,7 @@ A game unlike Wordle, but like Wordle.
 
 The logo is the smallest TRUR grid: TU across the top, RR down the side. The marked tiles read TR + UR = **TRUR**.
 
-> **Status: live at https://trur.fly.dev (since 2026-10-15).** Free play, the daily challenge, the rankings and multiplayer (press **Multi**) are deployed. The multiplayer screens are built ahead of their design pass, and phone layouts are in progress. See [tasks/todo.md](tasks/todo.md).
+> **Status: live at https://trur.fly.dev (since 2026-10-15).** Free play, the daily challenge, the rankings and multiplayer (press **Multi**) are deployed, on desktop and on phones. What is left are checks by hand on real devices. See [tasks/todo.md](tasks/todo.md).
 
 ## How to play
 

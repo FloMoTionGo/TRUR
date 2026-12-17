@@ -57,7 +57,7 @@ TRUR/
 │  ├─ js/effects.js        feedback when a word lands: tile pop, score count-up, block burst, phone buzz; all off under reduced motion
 │  ├─ js/help.js           "How to play" <dialog>: once after the nickname screen, and from the "?" in the action area
 │  ├─ js/recovery.js       the recovery code: "Save my player" on the You tab, the recovery form on the nickname screen
-│  ├─ js/share.js          a daily result as text without spoilers; share sheet on touch, clipboard elsewhere
+│  ├─ js/share.js          a daily result as an emoji ladder without spoilers; share sheet on touch, clipboard elsewhere
 │  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge
 │  ├─ js/events.js         batches tile events (≤50, ≥1 s apart)
 │  ├─ js/match.js          multiplayer: queue, countdown, match, showcase word, vote, results, results link
@@ -337,12 +337,14 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
  "found":[{"word":"GEAR","points":4}],           // submission order
  "found_count":1,"score":4,"won":false,          // won only ever true in daily
  "game_over":false,"missed_words":null,          // [str] only for free play once game_over
- "ranks":[{"name":"Apprentice","points":3}]}     // lowest first: the score that reaches each rank, from the stored
+ "ranks":[{"name":"Apprentice","points":3}],    // lowest first: the score that reaches each rank, from the stored
                                                  // total_points (games.rank_thresholds); null for games from before ranks
+ "length_totals":{"4":47,"6":49,"8":7,"10":1}}   // todo L2: answers per length, "10" meaning 10 or more; only once a daily
+                                                 // game is over (the share's ladder), else null. Counts, never a word
 // SubmitResult: the plan's sketch fields + score, total_words
 {"status":"accepted|duplicate|rejected","word":"GEAR","points":4,  // points 0 unless accepted
  "score":8,"tries_left":3,"found_count":2,"total_words":23,"won":false,
- "game_over":false,"missed_words":null}
+ "game_over":false,"missed_words":null,"length_totals":null}   // length_totals as in GameState, for the submit that ends a daily game
 // Answers (past day)
 {"date":"2026-10-10","word1":"…","word2":"…","total_words":23,
  "words":[{"word":"NEARER","points":9}],          // points desc, then A–Z

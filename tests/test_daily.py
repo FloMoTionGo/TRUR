@@ -373,6 +373,51 @@ def test_a_daily_end_carries_no_missed_words(player: Player) -> None:
     assert ended["game_over"] is True and ended["missed_words"] is None
 
 
+# --- the share's ladder: answers per length, once a daily game is over (todo L2) ---
+
+MEDICAL_CORRECT_TOTALS = {"4": 1, "6": 1, "10": 2}  # the answers of 10 and of 12 letters both count in the "10" row
+
+
+def test_a_finished_daily_game_carries_the_answer_counts_per_length(player: Player, lex: Lexicon) -> None:
+    alice = player("Alice")
+    game = start_daily(alice)
+    assert game["length_totals"] is None  # a day's answers stay hidden while it runs
+    assert submit(alice, game, DEMOCRATIC).json()["length_totals"] is None
+    ended = alice.post(f"{GAMES}/{game['game_id']}/end", json={}).json()
+    assert ended["length_totals"] == MEDICAL_CORRECT_TOTALS
+    assert sum(ended["length_totals"].values()) == ended["total_words"] == len(lex.solve("MEDICAL", "CORRECT"))
+    assert start_daily(alice, 200)["length_totals"] == MEDICAL_CORRECT_TOTALS  # and when the page asks again after a reload
+
+
+def test_the_submit_that_ends_a_daily_game_carries_them_too(player: Player) -> None:
+    alice = player("Alice")
+    game = start_daily(alice)
+    results = [submit(alice, game, tiles).json() for tiles in WRONG]  # the third wrong word ends the game
+    assert [r["game_over"] for r in results] == [False, False, True]
+    assert [r["length_totals"] for r in results] == [None, None, MEDICAL_CORRECT_TOTALS]
+
+
+def test_the_counts_are_whole_numbers_under_a_few_fixed_keys(player: Player) -> None:
+    alice = player("Alice")
+    game = start_daily(alice)
+    submit(alice, game, DEMOCRATIC)
+    body = alice.post(f"{GAMES}/{game['game_id']}/end", json={}).json()["length_totals"]
+    assert set(body) <= {"4", "6", "8", "10"} and all(type(n) is int for n in body.values())
+
+
+def test_free_play_and_an_archive_game_carry_no_counts(player: Player, db_path: Path) -> None:
+    alice = player("Alice")
+    free = alice.post(GAMES, json={"mode": "free"}).json()
+    assert alice.post(f"{GAMES}/{free['game_id']}/end", json={}).json()["length_totals"] is None
+    game = archive(alice).json()
+    assert alice.post(f"{GAMES}/{game['game_id']}/end", json={}).json()["length_totals"] is None
+
+
+def test_length_totals_fold_every_long_word_into_the_ten_row() -> None:
+    assert games.length_totals(("GEAR", "NEAR", "DEARER", "RERUNS", "DEMOCRATIC", "DEMOCRATICLO")) == {"4": 2, "6": 2, "10": 2}
+    assert games.length_totals(()) == {}
+
+
 # --- midnight ---
 
 def test_a_submit_just_before_midnight_counts(player: Player, clock: FakeClock) -> None:

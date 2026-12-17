@@ -41,6 +41,7 @@ let wonDismissed = false; // phones can dismiss the won banner to get its room b
 let streakFor = null;     // the game the header's streak badge was last loaded for
 let nextTimer = 0;        // the countdown to the next daily on the game-over screen
 let nextReady = false;    // it has run out: the button starts the new daily
+let overStreak = 0;       // the daily streak the game-over screen loaded, for the share text (0 until it arrives)
 const coarse = window.matchMedia("(hover: none) and (pointer: coarse)");
 
 observeGrid(grid);
@@ -340,7 +341,7 @@ submitButton.addEventListener("click", async () => {
     Object.assign(game, {
       score: result.score, tries_left: result.tries_left, found_count: result.found_count,
       total_words: result.total_words, won: result.won, game_over: result.game_over,
-      missed_words: result.missed_words,
+      missed_words: result.missed_words, length_totals: result.length_totals,
     });
     if (result.status === "accepted") {
       game.found = [...game.found, { word: result.word, points: result.points }];
@@ -450,10 +451,11 @@ byTestId("new-game").addEventListener("click", async () => {
   }
 });
 
-// The daily result as text, with no word in it (js/share.js).
+// The daily result as text, with no word in it (js/share.js). The text is made before the first await, so the
+// click still counts as the player's gesture when the share sheet or the clipboard is asked.
 byTestId("share").addEventListener("click", async () => {
   if (!game || game.mode !== "daily") return;
-  const outcome = await share(shareText(game, window.location.host));
+  const outcome = await share(shareText(game, window.location.host, overStreak));
   if (outcome === "copied") showToast("duplicate", "Copied", "Your result is on the clipboard, without the words.");
   else if (outcome === "failed") showToast("rejected", "Couldn’t share", "This browser didn’t allow copying.");
 });
@@ -540,12 +542,14 @@ function showGameOver() {
   if (daily) byTestId("over-answers-note").textContent = answersNote();
   const loaded = daily || streakFor !== game.game_id ? loadStats() : null;
   streakFor = game.game_id;
+  overStreak = 0;
   const over = game;
   if (daily) {
     loaded.then((data) => {
       renderStats(byTestId("stats-over"), data);
       if (game !== over || document.getElementById("screen-over").hidden) return; // the player has moved on
       const streak = data ? data.current_streak : 0;
+      overStreak = streak;
       setText(byTestId("over-streak"), streak ? daysText(streak) : "");
       showNextDaily(); // again, now on the server's clock
     });

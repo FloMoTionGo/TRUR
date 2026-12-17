@@ -418,7 +418,17 @@ def test_the_countdown_runs_on_the_servers_clock(page: Page, live_server, fake_a
 
 # --- sharing a daily result (L2): how the game went, and no word ---
 
-SHARE_TEXT = "async ([game, host]) => (await import('/js/share.js')).shareText(game, host)"
+SHARE_TEXT = "async ([game, host, streak]) => (await import('/js/share.js')).shareText(game, host, streak)"
+FILLED = "async ([found, total]) => (await import('/js/share.js')).filled(found, total)"
+# the squares the ladder is drawn with: green, yellow, orange, purple, and white for what wasn't found
+GREEN, YELLOW, ORANGE, PURPLE, WHITE = "\U0001F7E9", "\U0001F7E8", "\U0001F7E7", "\U0001F7EA", "\u2B1C"
+KEYCAP = {4: "4\ufe0f\u20e3", 6: "6\ufe0f\u20e3", 8: "8\ufe0f\u20e3", 10: "\U0001F51F"}
+TROPHY, FIRE = "\U0001F3C6", "\U0001F525"
+
+
+def words_of(counts: dict[int, int]) -> list[dict]:
+    """Found words as the page holds them; the ladder reads only their lengths, so the letters don't matter."""
+    return [{"word": "A" * length, "points": 0} for length, n in counts.items() for _ in range(n)]
 
 
 def test_share_copies_a_result_without_any_word(game_page: Page, lex) -> None:
@@ -433,22 +443,63 @@ def test_share_copies_a_result_without_any_word(game_page: Page, lex) -> None:
     expect(game_page.locator("#toast-title")).to_have_text("Copied")
 
     text = game_page.evaluate("window.__copied")
-    answers = lex.solve("MEDICAL", "CORRECT")
+    answers = lex.solve("MEDICAL", "CORRECT")  # one of 4, one of 6, one of 10 and one of 12 letters
     host = game_page.evaluate("location.host")
-    assert text == f"TRUR daily · Sun 11 Oct\n25 points · 1 of {len(answers)} words · longest 10 letters\n▮▮▮▮▮\n{host}"
+    assert text.split("\n") == [
+        f"TRUR daily · Sun 11 Oct {TROPHY}", f"25 points · 1 of {len(answers)} words", "",
+        f"{KEYCAP[4]} {WHITE * 8}", f"{KEYCAP[6]} {WHITE * 8}", f"{KEYCAP[10]} {PURPLE}", host,  # no 8-letter answer, no 8 row
+    ]
     assert not [w for w in (*answers, "MEDICAL", "CORRECT") if w in text.upper()]
 
 
-def test_share_text_groups_the_words_shortest_first(game_page: Page) -> None:
-    found = [{"word": w, "points": 0} for w in ("DEMOCRATIC", "GEAR", "DEARER", "NEAR")]
-    game = {"daily_date": "2026-11-28", "score": 42, "found": found, "found_count": 4, "total_words": 23}
-    text = game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev"])
-    assert text.split("\n") == ["TRUR daily · Sat 28 Nov", "42 points · 4 of 23 words · longest 10 letters",
-                                "▮▮ ▮▮ ▮▮▮ ▮▮▮▮▮", "trur.fly.dev"]
-    assert not [w["word"] for w in found if w["word"] in text.upper()]
-    nothing = {"daily_date": "2026-11-28", "score": 0, "found": [], "found_count": 0, "total_words": 23}
-    assert game_page.evaluate(SHARE_TEXT, [nothing, "trur.fly.dev"]).split("\n") == [
-        "TRUR daily · Sat 28 Nov", "0 points · 0 of 23 words", "trur.fly.dev"]
+def test_share_text_is_a_ladder_of_bars_by_word_length(game_page: Page) -> None:
+    # the 16 Dec 2026 board: 47 answers of 4 letters, 49 of 6, 7 of 8 and one of 10 or more
+    totals = {"4": 47, "6": 49, "8": 7, "10": 1}
+    game = {"daily_date": "2026-12-16", "score": 477, "won": True, "found_count": 64, "total_words": 104,
+            "found": words_of({4: 30, 6: 28, 8: 5, 10: 1}), "length_totals": totals}
+    text = game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev", 5])
+    assert text.split("\n") == [
+        f"TRUR daily · Wed 16 Dec {TROPHY}", "477 points · 64 of 104 words", f"{FIRE} 5 days in a row", "",
+        f"{KEYCAP[4]} {GREEN * 5}{WHITE * 3}", f"{KEYCAP[6]} {YELLOW * 5}{WHITE * 3}",
+        f"{KEYCAP[8]} {ORANGE * 6}{WHITE * 2}", f"{KEYCAP[10]} {PURPLE}", "trur.fly.dev",
+    ]
+
+
+def test_share_text_for_a_day_not_won_and_a_streak_of_one(game_page: Page) -> None:
+    totals = {"4": 47, "6": 49, "8": 7, "10": 1}
+    game = {"daily_date": "2026-12-16", "score": 1, "won": False, "found_count": 1, "total_words": 104,
+            "found": words_of({4: 1}), "length_totals": totals}
+    text = game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev", 1])
+    assert text.split("\n") == [
+        "TRUR daily · Wed 16 Dec", "1 point · 1 of 104 words", "",  # no trophy, no flame, one point
+        f"{KEYCAP[4]} {GREEN}{WHITE * 7}", f"{KEYCAP[6]} {WHITE * 8}", f"{KEYCAP[8]} {WHITE * 8}", f"{KEYCAP[10]} {WHITE}",
+        "trur.fly.dev",
+    ]
+
+
+def test_share_text_counts_a_longer_word_in_the_ten_row_and_skips_a_length_with_no_answers(game_page: Page) -> None:
+    game = {"daily_date": "2026-12-16", "score": 36, "won": True, "found_count": 1, "total_words": 3,
+            "found": words_of({12: 1}), "length_totals": {"4": 1, "10": 2}}
+    assert game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev"]).split("\n")[3:] == [
+        f"{KEYCAP[4]} {WHITE * 8}", f"{KEYCAP[10]} {PURPLE}", "trur.fly.dev"]
+
+
+def test_share_text_without_the_answer_counts_has_no_ladder(game_page: Page) -> None:
+    # a game closed by the page itself (day over, ended in another tab) never got them
+    for totals in (None, {}):
+        game = {"daily_date": "2026-12-16", "score": 9, "won": False, "found_count": 1, "total_words": 104,
+                "found": words_of({6: 1}), "length_totals": totals}
+        assert game_page.evaluate(SHARE_TEXT, [game, "trur.fly.dev", 3]).split("\n") == [
+            "TRUR daily · Wed 16 Dec", "9 points · 1 of 104 words", f"{FIRE} 3 days in a row", "trur.fly.dev"]
+
+
+@pytest.mark.parametrize(("found", "total", "squares"), [
+    (0, 47, 0), (1, 47, 1), (1, 200, 1),  # one word shows, however many there are
+    (12, 47, 2), (24, 47, 4), (30, 47, 5), (46, 47, 7), (47, 47, 8),  # all but one never reads as all
+    (1, 1, 8), (3, 2, 8), (0, 0, 0), (5, 0, 0),  # the lot found; a stored total a dictionary change has since passed; none exist
+])
+def test_the_bar_fills_in_proportion(game_page: Page, found: int, total: int, squares: int) -> None:
+    assert game_page.evaluate(FILLED, [found, total]) == squares
 
 
 def test_share_says_so_when_the_clipboard_refuses(page: Page, live_server, fake_api) -> None:

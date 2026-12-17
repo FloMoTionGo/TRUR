@@ -919,7 +919,8 @@ def test_l2_share_opens_the_share_sheet_from_a_44_px_button(phone: Page, live_se
     press(phone.locator(SEL.format("share")))
     phone.wait_for_function("() => window.__shared !== undefined")
     text = phone.evaluate("window.__shared.text")
-    assert text.startswith("TRUR daily · Sun 11 Oct\n25 points · 1 of ") and "▮▮▮▮▮" in text and "DEMOCRATIC" not in text
+    assert text.startswith("TRUR daily · Sun 11 Oct \U0001F3C6\n25 points · 1 of ")
+    assert text.splitlines()[-2] == "\U0001F51F \U0001F7EA" and "DEMOCRATIC" not in text  # the 10-letter row, found
     expect(phone.locator(SEL.format("toast"))).to_be_hidden()  # the sheet is its own feedback
 
 

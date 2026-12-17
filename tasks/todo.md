@@ -674,12 +674,29 @@ The server's time comes as `server_time` in the statistics response, which this 
 One block per tile, one group per found word, shortest first. `navigator.share` on touch devices that have it, the clipboard otherwise, with a toast saying "Copied". No word, no letter and no source word appears in the text.
 
 Built with two small changes: the date line carries the weekday ("Sun 11 Oct", as everywhere else in the app), and desktop browsers always copy, even where they have a share dialog, because a paste is what a desktop player wants.
+
+**Changed 2026-12-17: the Ladder** (owner's pick of three formats in the mock, artifact LLHJZd7Z2koHypuKZLUtZa). The block line is replaced by one row per answer length, so a busy day no longer makes a long line and friends can compare how far they got on each row:
+
+    TRUR daily · Wed 16 Dec 🏆
+    477 points · 64 of 104 words
+    🔥 5 days in a row
+
+    4️⃣ 🟩🟩🟩🟩🟩⬜⬜⬜
+    6️⃣ 🟨🟨🟨🟨🟨⬜⬜⬜
+    8️⃣ 🟧🟧🟧🟧🟧🟧⬜⬜
+    🔟 🟪
+    trur.fly.dev
+
+The trophy is for a won day, the flame line for a streak of two days or more (the header badge's rule). The rows of 4, 6 and 8 letters are bars of 8 squares that fill in proportion to the answers of that length found: one found word always shows, and all but one never reads as all (`filled` in share.js). The row of 10 or more letters is one square, purple when found. A length with no answer has no row, and a word of 12 letters counts in the 10 row. The server sends the answers per length as `length_totals`, only with a finished daily game; a game closed by the page itself comes without it and shares its first lines and the link. "Longest N letters" is gone from the text, as the ladder shows it. The link stays the bare host, as before. Emoji look different on each device; the key is colour = length.
+
 **Acceptance criteria:**
 - [x] A test builds the text for the fixture daily and checks no answer word and no source word is in it
 - [x] Works under the current CSP with no new dependency (the browser flows fail on any console error, CSP reports included)
 - [x] The button has a 44 px target on phones (checked down to 320 px)
+- [x] `length_totals` is null while a daily game runs, on free and archive games, and filled for a finished daily game, also in the submit that ends it (tests/test_daily.py)
+- [x] The bars: tests pin the rounding at the edges (none, one of many, all but one, all, a stale total)
 
-**Dependencies:** T31 · **Files:** web/js/share.js, web/js/game.js, web/index.html, web/css/app.css, tests/e2e/test_flows.py · **Scope:** S
+**Dependencies:** T31 · **Files:** web/js/share.js, web/js/game.js, web/index.html, web/css/app.css, tests/e2e/test_flows.py · **Scope:** S (the Ladder: trur/games.py, tests/test_daily.py, tests/e2e/conftest.py as well)
 
 ### U1: First-visit "How to play"
 **Description:** The rule a newcomer has to get is that a tile is its column letter plus its row letter, and a word is a chain of tiles. Three steps, each one picture and one sentence, using the logo's own example (T U across, R R down, tiles TR and UR): (1) how a tile gets its two letters, (2) pick tiles in order to spell a word, (3) longer words score more: tiles squared, and three wrong tries end the game. Shown once after the nickname screen, remembered in `localStorage`, and reachable from a "?" button in the game's action area, left of End.

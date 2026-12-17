@@ -87,6 +87,7 @@ class FakeApi:
             "total_words": len(self.answers), "found": [{"word": w, "points": points(w)} for w in self.found],
             "found_count": len(self.found), "score": score, "won": self.won, "game_over": self.over,
             "missed_words": missed, "ranks": games.rank_thresholds(games.total_points(self.answers)) if self.ranked else None,
+            "length_totals": games.length_totals(self.answers) if self.over and self.mode == "daily" else None,
         }
 
     def stats(self) -> dict:
@@ -122,7 +123,8 @@ class FakeApi:
         self.over = self.tries == 0 or len(self.found) == len(self.answers)
         s = self.state()
         return {"status": status, "word": word, "points": points(word) if status == "accepted" else 0,
-                **{k: s[k] for k in ("score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words", "hint_grids")}}
+                **{k: s[k] for k in ("score", "tries_left", "found_count", "total_words", "won", "game_over", "missed_words", "hint_grids",
+                                                  "length_totals")}}
 
     def hint_grids(self) -> dict | None:
         """What the server sends for the game's hints: numbers for the words still to find."""

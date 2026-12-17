@@ -15,7 +15,7 @@ from typing import Literal, TypedDict
 from trur import daily, db, hints, rankings
 from trur.config import Settings
 from trur.errors import ApiError
-from trur.solver import MAX_TRIES, Lexicon, Tile, is_win_word, pick_pair, points, word_from_tiles
+from trur.solver import MAX_TRIES, WIN_LETTERS, Lexicon, Tile, is_win_word, pick_pair, points, word_from_tiles
 
 Mode = Literal["free", "daily"]  # as stored; an archive game is a daily game with games.archive = 1
 EndReason = Literal["player", "tries", "all_found", "replaced", "day_closed"]
@@ -59,6 +59,19 @@ def total_points(answers: tuple[str, ...]) -> int:
     return sum(points(word) for word in answers)
 
 
+def length_totals(answers: tuple[str, ...]) -> dict[str, int]:
+    """How many answers there are of each length, for the daily share's ladder (todo L2).
+
+    Keys are the letters, "4", "6", "8" and "10", the last one for ten or more (WIN_LETTERS). Counts only,
+    never a word, and only for a daily game that is over.
+    """
+    totals: dict[str, int] = {}
+    for word in answers:
+        key = str(min(len(word), WIN_LETTERS))
+        totals[key] = totals.get(key, 0) + 1
+    return dict(sorted(totals.items(), key=lambda kv: int(kv[0])))
+
+
 class GameState(TypedDict):
     game_id: str
     mode: Literal["free", "daily", "archive"]  # "archive": a past day replayed (todo L6); it counts nowhere
@@ -76,6 +89,7 @@ class GameState(TypedDict):
     ranks: list[Rank] | None  # None for games from before ranks existed
     hints: list[hints.Name]  # what the game was started with (todo H1); never on a daily game
     hint_grids: hints.Grids | None  # the numbers those hints show, for the words still to find
+    length_totals: dict[str, int] | None  # answers per length, for the share's ladder: a finished daily game only
 
 
 class SubmitResult(TypedDict):
@@ -90,6 +104,7 @@ class SubmitResult(TypedDict):
     game_over: bool
     missed_words: list[str] | None
     hint_grids: hints.Grids | None  # after this word
+    length_totals: dict[str, int] | None
 
 
 def create_game(
@@ -398,6 +413,7 @@ def _check_word(
         "game_over": state["game_over"],
         "missed_words": state["missed_words"],
         "hint_grids": state["hint_grids"],
+        "length_totals": state["length_totals"],
     }
 
 
@@ -460,6 +476,9 @@ def _state(conn: sqlite3.Connection, lex: Lexicon, game: sqlite3.Row) -> GameSta
         "missed_words": _missed(lex, game, found) if over and (game["mode"] == "free" or game["archive"]) else None,
         "ranks": rank_thresholds(game["total_points"]),  # from the stored total, as total_words is
         "hints": hints.from_mask(game["hints"]),
+        # counts for the share's ladder, once a daily game is over: a day's answers stay hidden until it ends
+        "length_totals": length_totals(lex.solve(game["word1"], game["word2"]))
+        if over and game["mode"] == "daily" and not game["archive"] else None,
         # solved only for a game with hints, so a game without them costs what it did before
         "hint_grids": hints.grids(game["hints"], game["word1"], game["word2"], lex.solve(game["word1"], game["word2"]),
                                   [f["word"] for f in found]) if game["hints"] else None,

@@ -111,6 +111,26 @@ def test_h1_gradient_and_grey(phone: Page, live_server, lex: Lexicon) -> None:
     assert background(phone, "AR") == "rgb(217, 133, 59)"  # a picked tile is orange, whatever its hint
 
 
+@pytest.mark.parametrize("state,grid", [("game-hints", "#grid"), ("match-hints", "#m-grid")])
+def test_h1_start_borders_go_while_a_tile_is_picked(phone: Page, live_server, lex: Lexicon, state: str,
+                                                     grid: str) -> None:
+    reach(phone, live_server.base_url, lex, STATES[state])
+
+    def bordered() -> int:
+        """How many tiles show the start border: on the button itself on desktop, its ::before on phones."""
+        return phone.locator(f"{grid} .tile").evaluate_all(
+            "tiles => tiles.filter(e => [null, '::before'].some("
+            "p => getComputedStyle(e, p).boxShadow.includes('inset'))).length")
+
+    before = bordered()
+    assert before > 1
+    start = phone.locator(f'{grid} .tile[data-start]:not([aria-disabled="true"])').first  # a match locks used tiles
+    start.click()
+    assert bordered() == 0  # the picked tile is filled orange, and no other one competes with it
+    start.click()  # taken back
+    assert bordered() == before
+
+
 def test_h1_the_board_marks_a_score_played_with_hints(phone: Page, live_server, lex: Lexicon) -> None:
     def setup(api: FakeApi) -> None:
         api.board, api.hinted = [("Mira", 41), ("Tester", 25)], frozenset({"Mira"})

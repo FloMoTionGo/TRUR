@@ -6,7 +6,7 @@ import { addDays, dayLabel, showAnswers, showBoards } from "./boards.js";
 import { burst, buzz, popTiles, setCount } from "./effects.js";
 import { logEvent } from "./events.js";
 import { buildGrid, fitGrid, observeGrid, PHONE_QUERY } from "./grid.js";
-import { chooseHints, paintHints, setLegend } from "./hints.js";
+import { chooseHints, markWord, paintHints, setLegend, toldHints } from "./hints.js";
 import { popScreen, showScreen } from "./screens.js";
 import { share, shareText } from "./share.js";
 import { openSheet } from "./sheet.js";
@@ -159,6 +159,7 @@ function flashRank() {
 // --- rendering ---
 
 function render() {
+  markWord(grid, game.game_over ? [] : selection); // before the tiles: their names tell it
   for (const tile of grid.querySelectorAll(".tile")) {
     // The pick order (U3): a small number in the tile's corner, drawn by CSS from data-order, so a picked
     // tile differs from a source letter by more than its shape. The tile's name stays its two letters;
@@ -176,8 +177,9 @@ function render() {
     tile.dataset.state = on ? "selected" : "default";
     tile.setAttribute("aria-pressed", String(on));
     tile.disabled = game.game_over;
-    // a hint's number and border are told with the tile's letters (js/hints.js)
-    if (tile.dataset.hintText) tile.setAttribute("aria-label", `${tile.dataset.pair}, ${tile.dataset.hintText}`);
+    // a hint's number, border and line are told with the tile's letters (js/hints.js)
+    const told = toldHints(tile);
+    if (told) tile.setAttribute("aria-label", `${tile.dataset.pair}, ${told}`);
     else tile.removeAttribute("aria-label");
   }
   chips.replaceChildren(...selection.map((t) => {

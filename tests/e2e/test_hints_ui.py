@@ -4,7 +4,8 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import FakeApi
-from tests.e2e.screens import SEL, STATES, reach
+from tests.e2e.screens import SEL, STATES, board, match_view, reach
+from trur import hints
 from trur.solver import Lexicon
 
 pytestmark = [pytest.mark.e2e, pytest.mark.mobile]
@@ -41,7 +42,7 @@ def test_h1_a_game_without_hints_shows_none_of_it(phone: Page, live_server, lex:
 def test_h1_choosing_hints_for_a_new_free_game(phone: Page, live_server, lex: Lexicon) -> None:
     api = reach(phone, live_server.base_url, lex, STATES["hints-dialog"])
     expect(t(phone, "hints-title")).to_have_text("Hints")
-    for name in ("shade", "grey", "counts", "starts"):
+    for name in ("shade", "grey", "counts", "starts", "words"):
         expect(box(phone, name)).not_to_be_checked()  # nothing is on until the player says so
         expect(box(phone, name)).to_be_enabled()
     box(phone, "counts").check()
@@ -129,6 +130,53 @@ def test_h1_start_borders_go_while_a_tile_is_picked(phone: Page, live_server, le
     assert bordered() == 0  # the picked tile is filled orange, and no other one competes with it
     start.click()  # taken back
     assert bordered() == before
+
+
+def word_hinted(api: FakeApi) -> None:
+    api.hints = ["words"]
+    api.found.append("GEAR")
+
+
+def word_hinted_match(api: FakeApi) -> None:
+    grids = hints.grids(hints.to_mask(["words"]), "GARDEN", "SUMMER", api.answers, ["GEAR", "DEER"])
+    api.match_view = match_view("running", **board(), hints=["words"], hint_grids=grids)
+
+
+@pytest.mark.parametrize("setup,grid", [(word_hinted, "#grid"), (word_hinted_match, "#m-grid")])
+def test_word_hints_stay_with_the_first_pick_until_nothing_is_picked(phone: Page, live_server, lex: Lexicon,
+                                                                     setup, grid: str) -> None:
+    api = reach(phone, live_server.base_url, lex, type(STATES["game-hints"])(f"{grid} .tile", setup=setup))
+    words = hints.grids(hints.to_mask(["words"]), "GARDEN", "SUMMER", api.answers, ["GEAR", "DEER"])["words"]
+    free = [(r, c) for r in range(6) for c in range(6) if (r, c) not in {(4, 0), (5, 1), (4, 3)}]  # a match locks these
+    first = next(t for t in free if words[t[0]][t[1]])
+    other = next(t for t in free if words[t[0]][t[1]] and words[t[0]][t[1]] != words[first[0]][first[1]])
+
+    def at(place: tuple[int, int]):
+        return phone.locator(f'{grid} .tile[data-row="{place[0]}"][data-col="{place[1]}"]')
+
+    def linked() -> set[tuple[int, int]]:
+        found = phone.locator(f"{grid} .tile[data-linked]").evaluate_all(
+            "tiles => tiles.map(t => [Number(t.dataset.row), Number(t.dataset.col)])")
+        return {(r, c) for r, c in found}
+
+    lines = phone.locator(f"{grid} .word-line line")
+    assert linked() == set()
+    expect(lines).to_have_count(0)
+
+    at(first).click()
+    hinted = set(words[first[0]][first[1]])
+    assert len(hinted) >= 3 and linked() == hinted
+    expect(lines).to_have_count(len(hinted) - 1)  # joined up, with no loop
+    at(other).click()
+    assert linked() == hinted
+    at(first).click()  # the first pick is taken back, another is still picked: the hint stays
+    assert linked() == hinted
+    at(other).click()  # nothing is picked
+    assert linked() == set()
+    expect(lines).to_have_count(0)
+
+    at(other).click()
+    assert linked() == set(words[other[0]][other[1]])
 
 
 def test_h1_the_board_marks_a_score_played_with_hints(phone: Page, live_server, lex: Lexicon) -> None:

@@ -324,10 +324,10 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 
 ```jsonc
 // GameState: returned by POST /api/games, GET /api/games/current, POST …/end
-// Hints (todo H1, trur/hints.py): POST /api/games also takes "hints": a list of "shade" | "grey" | "counts" | "starts",
+// Hints (todo H1, trur/hints.py): POST /api/games also takes "hints": a list of "shade" | "grey" | "counts" | "starts" | "words",
 // each once at most, never with mode "daily" (422). GameState then has "hints" (the names) and "hint_grids":
-// {"max", "counts": [row][col]} for shade, grey and counts, {"starts": [row][col]} for starts, counted over the words
-// still to find; SubmitResult repeats "hint_grids". Without hints both are [] and null. BoardRow has "hints": bool.
+// {"max", "counts": [row][col]} for shade, grey and counts, {"starts": [row][col]} for starts, {"words": [row][col][[row, col], …]} for words (the tiles of
+// the longest word of 3+ tiles through this one, sorted by place; empty if none), all over the words still to find; SubmitResult repeats "hint_grids". Without hints both are [] and null. BoardRow has "hints": bool.
 // POST /api/match/queue takes the same "hints": on an empty queue they become the next match's, otherwise they must
 // equal the forming match's (409 hints_differ). The idle MatchView names them in "forming": {"waiting", "hints"};
 // "queue", "match", the match_found and start events and the submit reply carry "hints" / "hint_grids" likewise.

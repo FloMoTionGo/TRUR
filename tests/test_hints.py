@@ -1,4 +1,4 @@
-"""Hints chosen when a game starts: shade, grey, counts, starts (tasks/todo.md H1)."""
+"""Hints chosen when a game starts: shade, grey, counts, starts, words (tasks/todo.md H1)."""
 
 import json
 import sqlite3
@@ -59,9 +59,27 @@ def test_grids_count_the_words_still_to_find() -> None:
     assert hints.grids(0, "AC", "BD", answers, []) is None
 
 
+def test_word_hints_give_the_tiles_of_the_longest_word_through_each_pair() -> None:
+    answers = ["ABCD", "ABCDAD"]  # on AC × BD: tiles AB CB / AD CD
+    words = hints.grids(hints.to_mask(["words"]), "AC", "BD", answers, [])["words"]
+    abcdad = [(0, 0), (1, 0), (1, 1)]  # AB, AD, CD by their place, not AB, CD, AD as the word spells them
+    assert words[0][0] == words[1][0] == words[1][1] == abcdad
+    assert words[0][1] == []  # no word uses CB
+    words = hints.grids(hints.to_mask(["words"]), "AC", "BD", answers, ["ABCDAD"])["words"]
+    assert words == [[[], []], [[], []]]  # what is left has 4 letters, which is never hinted
+
+
+def test_word_hints_pick_the_nearest_of_two_equal_tiles() -> None:
+    # on AC × BDB the tiles are AB CB / AD CD / AB CB
+    words = hints.grids(hints.to_mask(["words"]), "AC", "BDB", ["ABCBCD"], [])["words"]
+    assert words[0][0] == [(0, 0), (0, 1), (1, 1)]
+    assert words[2][0] == [(1, 1), (2, 0), (2, 1)]
+
+
 def test_grids_hold_only_what_the_chosen_hints_need() -> None:
     answers = ["ABCD"]
     assert set(hints.grids(hints.to_mask(["starts"]), "AC", "BD", answers, [])) == {"starts"}
+    assert set(hints.grids(hints.to_mask(["words"]), "AC", "BD", answers, [])) == {"words"}
     for name in ("shade", "grey", "counts"):
         assert set(hints.grids(hints.to_mask([name]), "AC", "BD", answers, [])) == {"max", "counts"}
 

@@ -6,16 +6,18 @@
 //   grey    pairs no word still uses are grey
 //   counts  the number in the tile's corner
 //   starts  an orange border where a word still to find starts
+//   words   the first tile picked shows the tiles of its longest word still to find, joined by a line
 //
 // The choice is made in a dialog before the game starts and remembered in this browser. During the game
 // a "Legend" button opens what the marks mean; nothing of it is on screen otherwise.
 
-export const HINT_NAMES = ["shade", "grey", "counts", "starts"];
+export const HINT_NAMES = ["shade", "grey", "counts", "starts", "words"];
 const LABELS = {
   shade: "colour gradient",
   grey: "unused pairs grey",
   counts: "numbers",
   starts: "start pairs marked",
+  words: "word hints",
 };
 const STORE_KEY = "trur-hints";
 const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
@@ -93,6 +95,77 @@ export function paintHints(grid, names, grids) {
     else delete tile.dataset.hintText;
   }
 }
+
+// --- word hints: the first tile picked stays the one hinted until nothing is picked ---
+
+const anchors = new WeakMap(); // grid element → [row, col]
+const drawn = new WeakMap();   // grid element → the hinted tiles, for a redraw when the grid is refitted
+const observed = new WeakSet();
+const SVG = "http://www.w3.org/2000/svg";
+
+// Call with the picked tiles on every render, before the tiles are named.
+export function markWord(grid, selection) {
+  const words = painted.get(grid)?.grids?.words;
+  if (!words || !selection.length) anchors.delete(grid);
+  else if (!anchors.has(grid)) anchors.set(grid, selection[0]);
+  const at = anchors.get(grid);
+  const places = new Set(at ? words[at[0]][at[1]].map(([r, c]) => `${r},${c}`) : []);
+  const tiles = [];
+  for (const tile of grid.querySelectorAll(".tile")) {
+    if (places.has(`${tile.dataset.row},${tile.dataset.col}`)) {
+      tile.dataset.linked = "true";
+      tiles.push(tile);
+    } else {
+      delete tile.dataset.linked;
+    }
+  }
+  drawn.set(grid, tiles);
+  drawLine(grid);
+  if (!observed.has(grid)) {
+    observed.add(grid);
+    new ResizeObserver(() => drawLine(grid)).observe(grid);
+  }
+}
+
+// Each tile joins the nearest one already joined (a shortest spanning tree), so the line shows which tiles
+// belong together and nothing about their order. Its ends stop short of the letters.
+function drawLine(grid) {
+  grid.querySelector(".word-line")?.remove();
+  const tiles = drawn.get(grid) || [];
+  if (tiles.length < 2 || !tiles[0].offsetWidth) return;
+  const centre = (t) => [t.offsetLeft + t.offsetWidth / 2, t.offsetTop + t.offsetHeight / 2];
+  const [first, ...rest] = tiles.map(centre);
+  const joined = [first];
+  const clear = tiles[0].offsetWidth * 0.34;
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "word-line");
+  svg.setAttribute("aria-hidden", "true");
+  while (rest.length) {
+    let best = null;
+    for (const [i, b] of rest.entries()) {
+      for (const a of joined) {
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!best || length < best.length) best = { i, a, b, length };
+      }
+    }
+    const { i, a, b, length } = best;
+    const x = ((b[0] - a[0]) / length) * clear;
+    const y = ((b[1] - a[1]) / length) * clear;
+    const line = document.createElementNS(SVG, "line");
+    line.setAttribute("x1", a[0] + x);
+    line.setAttribute("y1", a[1] + y);
+    line.setAttribute("x2", b[0] - x);
+    line.setAttribute("y2", b[1] - y);
+    svg.append(line);
+    joined.push(b);
+    rest.splice(i, 1);
+  }
+  grid.append(svg);
+}
+
+// What a screen reader hears after a tile's letters.
+export const toldHints = (tile) =>
+  [tile.dataset.hintText, tile.dataset.linked && "in the hinted word"].filter(Boolean).join(", ");
 
 // The shade's colours belong to the theme: repaint when it changes.
 new MutationObserver(() => {
@@ -204,6 +277,8 @@ const LEGEND = {
   grey: () => [swatch("legend-grey"), "Grey: no word still to find uses this pair."],
   counts: () => [swatch("legend-num", "3"), "Number: how many words still to find use this pair. It drops as you find them."],
   starts: () => [swatch("legend-start"), "Orange border: a word still to find starts with this pair."],
+  words: () => [swatch("legend-line"), "Orange line: joins the tiles of the longest word (6+ letters) still to find "
+    + "that uses your first pick. Not in word order."],
 };
 
 // Show `button` only for a game with hints; it opens the legend for exactly those.

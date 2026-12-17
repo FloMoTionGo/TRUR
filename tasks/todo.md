@@ -822,6 +822,8 @@ Measured: no `Cache-Control`, an `ETag` on every file, a 304 on revalidation. So
 - [x] The legend is a popup behind a "Legend" button that exists only in a game with hints; without hints the game screen is as before
 - [x] Works from 320 px in both themes; a picked tile is orange whatever its hint (tests/test_hints.py, tests/e2e/test_hints_ui.py)
 
+- [x] Added 2026-12-17: a fifth switch, word hints (rules in docs/plan.md, "Hints"); the dialog fits a 320 × 568 phone without scrolling
+
 **Dependencies:** none · **Files:** trur/hints.py, trur/games.py, trur/lobby.py, trur/rankings.py, trur/api.py, trur/db.py, web/js/hints.js, web/js/game.js, web/js/match.js, web/js/boards.js, web/index.html, web/css/app.css · **Scope:** L
 
 ### L7: Friends board

@@ -4,7 +4,7 @@
 import { api, ApiError } from "./api.js";
 import { startGame } from "./game.js";
 import { buildGrid, fitGrid, observeGrid } from "./grid.js";
-import { agreeToHints, chooseHints, hintsText, paintHints, setLegend } from "./hints.js";
+import { agreeToHints, chooseHints, hintsText, markWord, paintHints, setLegend, toldHints } from "./hints.js";
 import { showScreen } from "./screens.js";
 import { openStream } from "./stream.js";
 
@@ -412,7 +412,8 @@ function paintTile(tile) {
   else tile.removeAttribute("aria-disabled");
   if (tile.dataset.state !== "rejected") tile.dataset.state = on ? "selected" : "default";
   tile.setAttribute("aria-pressed", String(on));
-  const hint = tile.dataset.hintText ? `, ${tile.dataset.hintText}` : "";
+  const told = toldHints(tile);
+  const hint = told ? `, ${told}` : "";
   tile.setAttribute("aria-label", `${tile.dataset.pair}, ${pct} percent${locked ? ", used by you" : ""}${hint}`);
 }
 
@@ -428,6 +429,7 @@ function render() {
   if (!match || !match.word1) return;
   paintHints(grid, match.hints || [], match.hintGrids || null); // before the tiles: their names tell the hints
   setLegend(byTestId("m-legend-open"), match.hintGrids ? match.hints : []);
+  markWord(grid, phase === "running" ? selection : []);
   for (const tile of grid.querySelectorAll(".tile")) paintTile(tile);
   const word = selection.map(pairOf).join("");
   const preview = $("m-preview");

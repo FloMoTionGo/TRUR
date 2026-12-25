@@ -1,6 +1,9 @@
 """The tray of picked tiles under the grid: dragging and arrow keys change the word's order."""
 
+import pytest
 from playwright.sync_api import Page, expect
+
+pytestmark = pytest.mark.e2e
 
 
 def pick(page: Page, *pairs: str) -> None:

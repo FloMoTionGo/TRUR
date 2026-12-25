@@ -206,7 +206,7 @@ Inside both phone blocks, portrait and landscape (P14 repeats these rules and th
   - the compact won banner: one line, dismissible
   - the grid: `flex: 1`, centred
   - the action area, sitting above the home indicator with `padding-bottom: env(safe-area-inset-bottom)`
-- **Row A:** the word preview, then the **⌫ remove-last** button at its right end (48 × 44, `aria-label="Remove last tile"`, disabled while nothing is selected). The chips are hidden on phones, because 10 chips are about 390 px and the preview already shows the word. The preview wraps or steps its font size down; it never scrolls sideways.
+- **Row A:** the word preview, then the **⌫ remove-last** button at its right end (48 × 44, `aria-label="Remove last tile"`, disabled while nothing is selected). While tiles are picked, row A shows them as chips that can be dragged into another order, in place of the preview (which stays for screen readers). The preview wraps or steps its font size down; it never scrolls sideways.
 - **Remove-last** (owner, 2026-10-13):
   - ⌫ and the Backspace key (on every viewport) take the last tile off the selection, as tapping that tile again would.
   - Backspace is ignored while focus is in a text input, while a dialog is open, while busy and after game over.

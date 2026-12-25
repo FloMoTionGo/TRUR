@@ -11,10 +11,10 @@ import { popScreen, showScreen } from "./screens.js";
 import { share, shareText } from "./share.js";
 import { openSheet } from "./sheet.js";
 import { daysText, loadStats, renderStats, serverNow } from "./stats.js";
+import { createTray } from "./tray.js";
 
 const grid = document.getElementById("grid");
 const foundList = document.getElementById("found-list");
-const chips = document.getElementById("chips");
 const preview = document.getElementById("preview");
 const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
 const submitButton = byTestId("submit");
@@ -60,6 +60,12 @@ function announce(kind, text) {
 
 const pair = ([row, col]) => game.word1[col] + game.word2[row];
 const isSelected = (row, col) => selection.findIndex(([r, c]) => r === row && c === col);
+
+const renderTray = createTray(document.getElementById("chips"), (order) => {
+  selection = order.map((id) => id.split(",").map(Number));
+  typed = "";
+  render();
+});
 
 const BOARD_NOTE = "A score played with hints is marked on the leaderboard.";
 
@@ -183,12 +189,7 @@ function render() {
     if (told) tile.setAttribute("aria-label", `${tile.dataset.pair}, ${told}`);
     else tile.removeAttribute("aria-label");
   }
-  chips.replaceChildren(...selection.map((t) => {
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    chip.textContent = pair(t);
-    return chip;
-  }));
+  renderTray(selection.map((t) => ({ id: t.join(), text: pair(t) })), busy || game.game_over);
   const word = selection.map(pair).join("") + (typed ? `${typed}…` : ""); // a typed first letter shows as "G…"
   preview.dataset.empty = String(!word);
   const hint = coarse.matches ? "Tap tiles to build a word" : "Click or type tiles to build a word";

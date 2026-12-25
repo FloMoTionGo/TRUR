@@ -7,6 +7,7 @@ import { buildGrid, fitGrid, observeGrid } from "./grid.js";
 import { agreeToHints, chooseHints, hintsText, markWord, paintHints, setLegend, toldHints } from "./hints.js";
 import { showScreen } from "./screens.js";
 import { openStream } from "./stream.js";
+import { createTray } from "./tray.js";
 
 const $ = (id) => document.getElementById(id);
 const byTestId = (id) => document.querySelector(`[data-testid="${id}"]`);
@@ -370,6 +371,11 @@ $("lobby-again").addEventListener("click", () => openMatch());
 
 // --- the match ---
 
+const renderTray = createTray(document.getElementById("m-chips"), (order) => {
+  selection = order.map((id) => id.split(",").map(Number));
+  render();
+});
+
 const pairOf = ([row, col]) => match.word1[col] + match.word2[row];
 const key = (row, col) => `${row},${col}`;
 const selectedIndex = (row, col) => selection.findIndex(([r, c]) => r === row && c === col);
@@ -431,6 +437,7 @@ function render() {
   setLegend(byTestId("m-legend-open"), match.hintGrids ? match.hints : []);
   markWord(grid, phase === "running" ? selection : []);
   for (const tile of grid.querySelectorAll(".tile")) paintTile(tile);
+  renderTray(selection.map((t) => ({ id: t.join(), text: pairOf(t) })), busy || phase !== "running");
   const word = selection.map(pairOf).join("");
   const preview = $("m-preview");
   preview.dataset.empty = String(!word);

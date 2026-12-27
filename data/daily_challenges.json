@@ -388,5 +388,10 @@
     "date": "2026-12-27",
     "word1": "COUNTRY",
     "word2": "SOMETHING"
+  },
+  {
+    "date": "2026-12-28",
+    "word1": "VERSION",
+    "word2": "INCLUDE"
   }
 ]

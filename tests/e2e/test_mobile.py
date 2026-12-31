@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import FakeApi, long_board, long_words, watch_errors
+from tests.e2e.conftest import FakeApi, enter, long_board, long_words, watch_errors
 from tests.e2e.devices import BY_ID
 from tests.e2e.layout import l1, l2, l3, l4, l6, l7, l8, pitch, press, snapshot
 from tests.e2e.test_layout import BASELINES, GEOMETRY, decode_geometry
@@ -24,6 +24,8 @@ def open_page(phone: Page, live_server, lex: Lexicon, ready: str = ".tile", **fi
         setattr(api, name, value)
     phone.route("**/api/**", api.handle)
     phone.goto(live_server.base_url + "/")
+    if api.nickname is not None and api.match_view is None:  # no player starts at the nickname, a match comes back by itself
+        enter(phone)
     phone.locator(ready).first.wait_for()
     return api
 
@@ -219,6 +221,7 @@ def test_p4_5_back_in_row_1_and_title_in_row_2(phone: Page, live_server, lex: Le
 def test_p4_4_one_visible_element_per_testid_on_desktop(page: Page, live_server, fake_api, size) -> None:
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(".tile").first.wait_for()
     expect(page.locator(SEL.format("found-open"))).to_be_hidden()
     assert all(n == 1 for n in visible_testid_counts(page).values())
@@ -553,6 +556,7 @@ def test_p6_14_resize_while_hidden(phone: Page, live_server, lex: Lexicon, phone
     assert l4(snapshot(phone)) == []
     after = tile_size(phone)
     phone.reload()
+    enter(phone)
     phone.locator(".tile").first.wait_for()
     assert tile_size(phone) == after  # the same as a fresh load at this size
 
@@ -639,6 +643,7 @@ def test_p7_4_focus_ring_uses_the_frame_colour(new_context, playwright, live_ser
     assert focus_ring_colours(page) == [FRAME[scheme]] * 3
 
     page.reload()
+    enter(page)
     page.locator(".tile").first.wait_for()
     tile(page, 2, 2).click()  # a mouse or touch press shows no ring
     assert page.evaluate("getComputedStyle(document.activeElement).outlineStyle") == "none"
@@ -678,6 +683,7 @@ def test_p8_3_desktop_toast_is_unchanged(page: Page, live_server, fake_api) -> N
     page.set_viewport_size({"width": 1000, "height": 800})
     page.emulate_media(reduced_motion="reduce")
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(".tile").first.wait_for()
     for rc in ((0, 0), (0, 1)):
         tile(page, *rc).click()
@@ -697,6 +703,7 @@ def test_p8_4_flows_2_and_4_by_touch(new_context, playwright, live_server, devic
     page.goto(live_server.base_url + "/")
     page.locator("#nick").fill("Tester")
     press(page.get_by_role("button", name="Play"))
+    press(page.locator(SEL.format("welcome-free")))
     page.locator(".tile").first.wait_for()
     press(page.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
@@ -726,6 +733,7 @@ def test_checkpoint_h_free_and_daily_by_touch(phone: Page, live_server) -> None:
     phone.goto(live_server.base_url + "/")
     phone.locator("#nick").fill("Tester")
     press(phone.get_by_role("button", name="Play"))
+    press(phone.locator(SEL.format("welcome-free")))
     phone.locator(".tile").first.wait_for()
     press(phone.locator(SEL.format("help-done")))  # the first game opens with the rules (U1)
 
@@ -767,6 +775,7 @@ def test_checkpoint_i_flows_1_2_and_5_to_8_by_touch(phone: Page, live_server) ->
     phone.goto(live_server.base_url + "/")                      # flow 1: the nickname, then the first game
     phone.locator("#nick").fill("Tester")
     press(phone.get_by_role("button", name="Play"))
+    press(phone.locator(SEL.format("welcome-free")))
     phone.locator(".tile").first.wait_for()
     press(phone.locator(SEL.format("help-done")))
     for rc in (GE, AR):                                         # flow 2: a word is accepted
@@ -1062,6 +1071,7 @@ def test_p10_1_a_daily_says_it_cant_be_played_again(phone: Page, live_server, le
 def test_p10_1_desktop_ends_at_once(page: Page, live_server, fake_api) -> None:
     page.set_viewport_size({"width": 1000, "height": 800})
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(".tile").first.wait_for()
     page.locator(SEL.format("end")).click()
     expect(page.locator("#screen-over")).to_be_visible()

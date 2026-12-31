@@ -51,8 +51,8 @@ async function load(iso, reveal = false) {
   }
 }
 
-// Opens on the game's own day once it's over, else on the day before.
-export async function showAnswers(gameDay, back, play, onShown) {
+// Opens on the given day once it's over, else on the day before. backLabel: what the Back button says.
+export async function showAnswers(gameDay, back, play, onShown, backLabel) {
   playDay = play;
   shown = onShown;
   lastDay = gameDay;
@@ -63,7 +63,7 @@ export async function showAnswers(gameDay, back, play, onShown) {
   }
   render(lastDay, result);
   showScreen("answers");
-  pushScreen(back);
+  pushScreen(back, backLabel);
 }
 
 function render(iso, result) {
@@ -193,7 +193,7 @@ const addMonths = (ym, n) => {
 const monthLabel = (ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
 // Opens on this month's free-play board.
-export async function showBoards(back) {
+export async function showBoards(back, backLabel) {
   Object.assign(board, { tab: "free", month: null, day: null, lastMonth: null, lastDay: null });
   if (board.me === null) {
     try {
@@ -204,7 +204,7 @@ export async function showBoards(back) {
   }
   await loadBoard();
   showScreen("boards");
-  pushScreen(back);
+  pushScreen(back, backLabel);
 }
 
 async function loadBoard() {

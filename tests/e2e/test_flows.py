@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import register, watch_errors
+from tests.e2e.conftest import enter, register, watch_errors
 
 pytestmark = pytest.mark.e2e
 
@@ -140,6 +140,7 @@ def test_flow_9_grids_fit_the_game_area(page: Page, live_server, fake_api, conso
     fake_api.word1, fake_api.word2 = word1, word2
     page.set_viewport_size({"width": 1000, "height": 800})
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(".tile").first.wait_for()
 
     app = page.locator("#app").bounding_box()
@@ -352,6 +353,7 @@ def test_the_header_shows_the_streak_from_two_days_on(page: Page, live_server, f
     fake_api.mode, fake_api.daily_date, fake_api.word1, fake_api.word2 = "daily", "2026-10-11", "MEDICAL", "CORRECT"
     fake_api.past = {1: False}  # played yesterday: a streak of one until today's first word
     page.goto(live_server.base_url + "/")
+    enter(page)
     opener, badge = page.locator(SEL.format("boards-open")), page.locator(SEL.format("streak"))
     expect(opener).to_have_attribute("data-streak", "1")
     expect(badge).to_be_hidden()
@@ -368,6 +370,7 @@ def test_a_failed_statistics_request_leaves_the_game_playable(page: Page, live_s
     page.route("**/api/users/me/stats", lambda route: route.abort())
     fake_api.mode, fake_api.daily_date, fake_api.over = "daily", "2026-10-11", True
     page.goto(live_server.base_url + "/")
+    enter(page)
     expect(page.locator(f'{SEL.format("stats-over")} .stats-more')).to_have_text("Couldn’t load your statistics.")
     expect(page.locator(SEL.format("new-game"))).to_be_enabled()
     expect(page.locator(SEL.format("streak"))).to_be_hidden()
@@ -388,6 +391,7 @@ def daily_over_page(page: Page, live_server, fake_api, device_time: datetime) ->
     fake_api.found, fake_api.over, fake_api.past = ["DEMOCRATIC"], True, {1: False, 2: False}
     page.clock.install(time=device_time)
     page.goto(live_server.base_url + "/")
+    enter(page)
     expect(page.locator(SEL.format("over-streak"))).to_have_text("3 days in a row")
 
 
@@ -506,6 +510,7 @@ def test_share_says_so_when_the_clipboard_refuses(page: Page, live_server, fake_
     fake_api.mode, fake_api.daily_date, fake_api.over = "daily", "2026-10-11", True
     page.add_init_script("Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } });")
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(SEL.format("share")).click()
     expect(page.locator("#toast-title")).to_have_text("Couldn’t share")
 
@@ -522,6 +527,9 @@ def test_a_new_player_sees_the_rules_once_and_a_returning_one_never(page: Page, 
     page.locator("#nick").fill("Tester")
     page.get_by_role("button", name="Play").click()
     rules = page.locator("#help")
+    expect(page.locator("#screen-welcome")).to_be_visible()
+    expect(rules).to_be_hidden()  # they come with the first game
+    page.locator(SEL.format("welcome-free")).click()
     expect(rules).to_be_visible()
     expect(rules.get_by_role("heading", name="How to play")).to_be_visible()
     expect(rules.locator(".help-steps li")).to_have_count(3)
@@ -607,6 +615,7 @@ def test_a_rank_is_shown_with_its_bar_and_announced_once(game_page: Page) -> Non
 def test_a_game_without_ranks_shows_no_rank(page: Page, live_server, fake_api, console_errors) -> None:
     fake_api.ranked = False
     page.goto(live_server.base_url + "/")
+    enter(page)
     expect(page.locator(SEL.format("counter"))).to_have_text("Found 0 of 9")
     expect(page.locator(SEL.format("rank"))).to_be_hidden()
     play(page, GE, AR)
@@ -642,6 +651,7 @@ def test_picked_tiles_show_their_order_and_keep_their_name(game_page: Page) -> N
 def test_small_tiles_leave_the_pick_order_out(page: Page, live_server, fake_api, console_errors) -> None:
     fake_api.word1, fake_api.word2 = "ABCDEFGHIJ", "KLMNOPQRST"  # 10 × 10: tiles under 36 px
     page.goto(live_server.base_url + "/")
+    enter(page)
     first = tile(page, (0, 0))
     first.click()
     expect(page.locator("#grid")).to_have_attribute("data-dense", "true")
@@ -718,6 +728,7 @@ def test_a_saved_player_comes_back_in_another_browser(game_page: Page, live_serv
     expect(other.locator("#recover-error")).to_have_text("That nickname and code don’t match.".replace("’", "'"))
     other.locator("#recover-code").fill(code.upper().replace("-", " "))
     other.locator(SEL.format("recover-submit")).click()
+    other.locator(SEL.format("welcome-free")).click()
     expect(other.locator(".tile")).to_have_count(36)
     expect(other.locator("#help")).to_be_hidden()  # a returning player isn't shown the rules
     expect(other.locator(SEL.format("score"))).to_have_text("4")  # the same player's open game
@@ -747,6 +758,8 @@ def test_the_recovery_form_swaps_with_the_nickname_form(page: Page, live_server,
     page.locator("#recover-nick").fill("Tester")
     page.locator("#recover-code").fill("lodi-banu-kefa-tumo")
     page.keyboard.press("Enter")
+    expect(page.locator(SEL.format("welcome-title"))).to_have_text("Hello, Tester")
+    enter(page)
     expect(page.locator(".tile").first).to_be_visible()
     expect(page.locator("#help")).to_be_hidden()
 
@@ -762,6 +775,7 @@ def test_past_answers_show_each_words_share_as_a_bar_with_a_text(page: Page, liv
     daily_over(fake_api)
     fake_api.players = 12
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(SEL.format("past-answers-over")).click()
     expect(page.locator(SEL.format("answers-players"))).to_have_text("share of the day’s 12 players")
     mine = page.locator(f'{SEL.format("answers-list")} li[data-mine="true"]')
@@ -778,6 +792,7 @@ def test_past_answers_show_each_words_share_as_a_bar_with_a_text(page: Page, liv
 def test_past_answers_without_shares_show_no_bars(page: Page, live_server, fake_api, console_errors) -> None:
     daily_over(fake_api)  # a day with too few players: the server sends no shares
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(SEL.format("past-answers-over")).click()
     expect(page.locator(f'{SEL.format("answers-list")} li')).to_have_count(4)
     expect(page.locator(SEL.format("answers-shares"))).to_be_hidden()
@@ -789,6 +804,7 @@ def test_past_answers_without_shares_show_no_bars(page: Page, live_server, fake_
 def test_the_statistics_name_the_rarest_find(page: Page, live_server, fake_api, console_errors) -> None:
     daily_over(fake_api)
     page.goto(live_server.base_url + "/")
+    enter(page)
     expect(page.locator(f'{SEL.format("stats-over")} [data-stat]').first).to_be_visible()
     expect(page.locator(SEL.format("stats-rarest"))).to_have_count(0)  # none yet
     fake_api.rarest = {"word": "DEARER", "share": 8, "date": "2026-10-09"}
@@ -905,6 +921,7 @@ def test_typing_is_off_in_text_fields_dialogs_and_on_other_screens(page: Page, l
     page.locator("#nick").press_sequentially("Gear")  # the nickname field takes its letters itself
     expect(page.locator("#nick")).to_have_value("Gear")
     page.keyboard.press("Enter")  # and Enter sends the form
+    page.locator(SEL.format("welcome-free")).click()
     expect(page.locator("#help")).to_be_visible()
     page.keyboard.type("gear")  # the rules are open: nothing is picked behind them
     page.keyboard.press("Escape")

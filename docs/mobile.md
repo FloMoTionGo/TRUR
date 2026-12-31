@@ -175,7 +175,7 @@ Inside both phone blocks, portrait and landscape (P14 repeats these rules and th
 ### 6.1 Page shell (P3)
 
 - **Viewport meta:** `width=device-width, initial-scale=1, viewport-fit=cover`. Never disable zoom.
-- **Theme colour:** one `<meta name="theme-color">`. `applyTheme()` (main.js:24–32) sets its `content` from the computed `--ground`, so it follows the in-app toggle and not just the system setting.
+- **Theme colour:** one `<meta name="theme-color">`. `applyTheme()` (settings.js) sets its `content` from the computed `--ground`, so it follows the in-app toggle and not just the system setting.
 - `body` on phones: `display: block; min-height: 0; background: var(--ground)`.
 - `.app` on phones: `width: 100%; height: 100vh; height: 100dvh` and `padding-top: env(safe-area-inset-top)`.
 - **Scrolling:** `.screen` gets `overflow-y: auto` for every screen except the game screen.
@@ -265,7 +265,7 @@ Inside both phone blocks, portrait and landscape (P14 repeats these rules and th
 
 ### 6.7 Back gesture (P13)
 
-The answers and boards screens push a history entry, and `popstate` calls `onBack()`. Otherwise Android Back or the iOS edge swipe leaves the site. Multiplayer's `#match/<id>` routing builds on the same handling.
+The answers, boards and help screens push a history entry, and `popstate` calls `onBack()`, which leads to the screen they were opened from: the game or the welcome screen. Otherwise Android Back or the iOS edge swipe leaves the site. Multiplayer's `#match/<id>` routing builds on the same handling.
 
 ### 6.8 Landscape phones (P14)
 

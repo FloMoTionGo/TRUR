@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import FakeApi, long_board, long_words
+from tests.e2e.conftest import FakeApi, enter, long_board, long_words
 from trur import hints as hint_rules
 from trur.solver import Lexicon
 
@@ -171,6 +171,7 @@ class State:
     act: Callable[[Page], None] = nothing
     paused: bool = False                          # the page clock is stopped
     path: str = "/"                               # what the page is opened with
+    welcome: bool = False                         # act starts on the welcome screen, not in the solo game
 
 
 def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
@@ -179,7 +180,14 @@ def shape(word1: str, word2: str) -> Callable[[FakeApi], None]:
     return setup
 
 
+def on_welcome(testid: str) -> Callable[[Page], None]:
+    return lambda page: page.locator(SEL.format(testid)).click()
+
+
 STATES = {
+    "welcome": State(SEL.format("welcome-daily"), welcome=True),
+    "guide": State(SEL.format("guide"), act=on_welcome("welcome-guide"), welcome=True),
+    "settings": State(SEL.format("settings-close"), act=on_welcome("welcome-settings"), welcome=True),
     "nickname": State("#nick", setup=lambda api: setattr(api, "nickname", None)),
     "recover": State("#recover-code", setup=lambda api: setattr(api, "nickname", None),
                      act=lambda page: page.locator(SEL.format("recover-open")).click()),
@@ -226,6 +234,8 @@ def reach(page: Page, base_url: str, lex: Lexicon, state: State) -> FakeApi:
     solo = api.match_view is None and api.match_results is None  # a match screen never loads the solo game
     if api.nickname is not None and solo:  # the streak badge comes with its own request: wait until it has landed
         page.locator(f'{SEL.format("boards-open")}[data-streak]').wait_for(state="attached")
+        if not state.welcome:
+            enter(page)
     state.act(page)
     page.locator(state.ready).first.wait_for()
     if state.paused:  # the page clock is stopped, so frames come from run_for

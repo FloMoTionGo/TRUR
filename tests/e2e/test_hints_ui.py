@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import FakeApi
+from tests.e2e.conftest import FakeApi, enter
 from tests.e2e.screens import SEL, STATES, board, match_view, reach
 from trur import hints
 from trur.solver import Lexicon
@@ -66,6 +66,7 @@ def test_h1_choosing_hints_for_a_new_free_game(phone: Page, live_server, lex: Le
 
     # and the choice is remembered for the next start
     phone.reload()
+    enter(phone)
     phone.locator(".tile").first.wait_for()
     t(phone, "mode-free").click()
     expect(box(phone, "counts")).to_be_checked()

@@ -7,7 +7,7 @@ import { burst, buzz, popTiles, setCount } from "./effects.js";
 import { logEvent } from "./events.js";
 import { buildGrid, fitGrid, observeGrid, PHONE_QUERY } from "./grid.js";
 import { chooseHints, markWord, paintHints, setLegend, toldHints } from "./hints.js";
-import { popScreen, showScreen } from "./screens.js";
+import { isShowing, popScreen, showScreen } from "./screens.js";
 import { share, shareText } from "./share.js";
 import { openSheet } from "./sheet.js";
 import { daysText, loadStats, renderStats, serverNow } from "./stats.js";
@@ -80,6 +80,34 @@ export async function startGame(mode, ask = false) {
   show(await api.newGame("free", names || []));
 }
 
+// The mode of the solo game this tab is in, so a reload comes back to it and not to the welcome screen. A
+// replayed day isn't kept: Past answers leads back to it.
+const PLAYING_KEY = "trur-playing";
+function setPlaying(mode) {
+  try {
+    if (mode) sessionStorage.setItem(PLAYING_KEY, mode);
+    else sessionStorage.removeItem(PLAYING_KEY);
+  } catch {
+    // storage blocked: a reload shows the welcome screen
+  }
+}
+export const forgetPlaying = () => setPlaying(null);
+
+// At boot: true once the game this tab was in is on screen again. It never starts a new one.
+export async function resumeGame() {
+  let mode = null;
+  try {
+    mode = sessionStorage.getItem(PLAYING_KEY);
+  } catch {
+    // storage blocked
+  }
+  if (mode !== "free" && mode !== "daily") return false;
+  const { game: open } = await api.currentGame(mode);
+  if (!open) return false; // it ended, or midnight UTC closed it
+  show(open);
+  return true;
+}
+
 function show(state) {
   clearTimeout(nextTimer);
   game = state;
@@ -91,6 +119,7 @@ function show(state) {
     else button.removeAttribute("aria-current");
   }
   if (game.game_over) return showGameOver();
+  if (game.mode !== "archive") setPlaying(game.mode);
   if (streakFor !== game.game_id) loadStats(); // the header's streak badge, once per game
   streakFor = game.game_id;
   buildGrid(grid, game.word1, game.word2);
@@ -473,7 +502,15 @@ function answersShown(day, answers) {
 const openAnswers = () => showAnswers(game.daily_date, () => show(game), startArchive, answersShown); // back to the screen it came from
 byTestId("past-answers").addEventListener("click", openAnswers);
 byTestId("past-answers-over").addEventListener("click", openAnswers);
-byTestId("boards-open").addEventListener("click", () => showBoards(() => show(game)));
+byTestId("boards-open").addEventListener("click", () => {
+  if (!isShowing("welcome")) showBoards(() => show(game)); // js/welcome.js opens them from there
+});
+
+// Past answers from the welcome screen: Back returns there, unless a day was started, which goes to its game.
+export function openPastAnswers(day, back) {
+  const before = game;
+  return showAnswers(day, () => (game === before ? back() : show(game)), startArchive, answersShown, "Back");
+}
 
 // --- the found list: a side panel on desktop, a sheet on phones (docs/mobile.md §6.4) ---
 
@@ -505,7 +542,7 @@ function wordItem(word, points) {
 }
 
 // "5 h 12 min", rounded up to the minute so it never reads 0 min while time is left.
-function countdownText(ms) {
+export function countdownText(ms) {
   const minutes = Math.ceil(ms / 60_000);
   const h = Math.floor(minutes / 60);
   const min = minutes % 60;

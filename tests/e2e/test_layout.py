@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.conftest import FakeApi, watch_errors
+from tests.e2e.conftest import FakeApi, enter, watch_errors
 from tests.e2e.screens import FRAMES, SEL, STATES, State, reach, tap
 from trur.solver import Lexicon
 
@@ -130,6 +130,7 @@ def measure_shapes(new_context, base_url: str, lex: Lexicon, shapes: list, css: 
             api.mode, api.daily_date, api.won = "daily", "2026-10-11", True
         current["api"] = api
         page.goto(base_url + "/")
+        enter(page)
         page.locator(".tile").first.wait_for()
         page.evaluate(FRAMES)
         got[shape_key(cols, rows, won)] = page.evaluate(TILE_SIZE)
@@ -262,6 +263,7 @@ def test_won_banner_refits_without_rebuilding(page: Page, live_server, fake_api:
     fake_api.win_on_accept = True
     page.set_viewport_size({"width": 1000, "height": 800})
     page.goto(live_server.base_url + "/")
+    enter(page)
     page.locator(".tile").first.wait_for()
     page.evaluate("document.querySelector('.tile').trurMarker = 1")
 

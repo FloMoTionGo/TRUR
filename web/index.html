@@ -16,12 +16,13 @@
 <body>
 <div class="app" id="app">
   <header class="bar">
-    <div class="brand">
+    <button type="button" class="brand" data-testid="home" aria-label="TRUR, to the welcome screen" disabled>
       <img src="img/logo-compact.svg" alt="">
       <span class="wordmark" role="img" aria-label="TRUR"><span>T</span><span>R</span><span>U</span><span>R</span></span>
-    </div>
+    </button>
     <h1 class="bar-title" data-answers-only hidden>Past answers</h1>
     <h1 class="bar-title" data-boards-only hidden>Leaderboards</h1>
+    <h1 class="bar-title" data-guide-only hidden>Help</h1>
     <div class="stat" data-game-only hidden>
       <span class="stat-label">Score</span>
       <span class="stat-value" data-testid="score">0</span>
@@ -48,6 +49,7 @@
       </button>
       <button type="button" class="button bar-back" data-testid="answers-back" data-answers-only hidden>Back to game</button>
       <button type="button" class="button bar-back" data-testid="boards-back" data-boards-only hidden>Back to game</button>
+      <button type="button" class="button bar-back" data-testid="guide-back" data-guide-only hidden>Back</button>
       <nav class="modes" aria-label="Mode" data-modes-only hidden>
         <button type="button" data-mode="free" data-testid="mode-free" aria-current="page">Free</button>
         <button type="button" data-mode="daily" data-testid="mode-daily">Daily</button>
@@ -93,6 +95,86 @@
     </form>
     <button type="button" class="link-button recover-open" data-testid="recover-open">I have a recovery code</button>
     <p class="privacy" data-testid="privacy">Your browser keeps a cookie so you stay the same player. Your moves are logged to run the game and kept 90 days. Your IP address is never stored. A recovery code, if you make one, lets anyone who has it and your nickname play as you; it is stored only in scrambled form. To have your nickname and games deleted, ask the game’s owner.</p>
+  </section>
+
+  <!-- where a visit starts (js/welcome.js); the logo in the header leads back here -->
+  <section class="screen" id="screen-welcome" aria-labelledby="welcome-title" hidden>
+    <div class="welcome-main">
+      <div class="welcome-top">
+        <div class="logo-full help-grid" aria-hidden="true">
+          <span></span><span class="head">T</span><span class="head">U</span>
+          <span class="head">R</span><span class="logo-tile on">TR</span><span class="logo-tile">UR</span>
+          <span class="head">R</span><span class="logo-tile">TR</span><span class="logo-tile on">UR</span>
+        </div>
+        <div>
+          <h1 class="welcome-title" id="welcome-title" data-testid="welcome-title">Welcome</h1>
+          <p class="welcome-sub">Spell words from pairs of letters.</p>
+        </div>
+      </div>
+      <div class="welcome-play" role="group" aria-label="Play">
+        <button type="button" class="welcome-go welcome-first" data-testid="welcome-daily">
+          <span class="welcome-tile" aria-hidden="true">DA</span>
+          <span class="welcome-text"><strong>Daily</strong> <span data-testid="welcome-daily-note">One grid a day, for everyone</span></span>
+        </button>
+        <button type="button" class="welcome-go" data-testid="welcome-free">
+          <span class="welcome-tile" aria-hidden="true">FR</span>
+          <span class="welcome-text"><strong>Free</strong> <span data-testid="welcome-free-note">A new pair of words each game</span></span>
+        </button>
+        <button type="button" class="welcome-go" data-testid="welcome-match">
+          <span class="welcome-tile" aria-hidden="true">MU</span>
+          <span class="welcome-text"><strong>Multiplayer</strong> <span>2–6 players, 3 minutes, one grid</span></span>
+        </button>
+      </div>
+      <div class="welcome-more" role="group" aria-label="More">
+        <button type="button" class="welcome-go welcome-past" data-testid="welcome-past">
+          <span class="welcome-text"><strong>Past answers</strong> <span>Yesterday’s daily words, and earlier</span></span>
+        </button>
+        <button type="button" class="button" data-testid="welcome-settings" aria-haspopup="dialog">Settings</button>
+        <button type="button" class="button" data-testid="welcome-guide">Help</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" id="screen-guide" hidden>
+    <div class="guide-main" data-testid="guide" role="region" aria-label="Help" tabindex="0">
+      <section>
+        <h2>How to play</h2>
+        <p>Two words make the grid. Every tile is a letter of the top word, then a letter of the side word. Pick tiles in order to spell a word and press Submit. A word needs at least 2 tiles, and can use each tile once.</p>
+        <button type="button" class="button" data-testid="guide-pictures" aria-haspopup="dialog">Show it in pictures</button>
+      </section>
+      <section>
+        <h2>Three ways to play</h2>
+        <p><strong>Daily.</strong> One grid a day, the same for everyone, and one game each. Find a word of 10 or more letters to win the day. A new one starts at midnight UTC.</p>
+        <p><strong>Free.</strong> A new pair of words each game, up to 20 games a day.</p>
+        <p><strong>Multiplayer.</strong> 2–6 players share one grid for 3 minutes. Each time a tile is used, its value halves for everyone. After play you vote on each other’s showcase words, for up to 5 bonus points.</p>
+      </section>
+      <section>
+        <h2>Points, tries and ranks</h2>
+        <p>A word scores its number of tiles, squared: 2 tiles make 4 points, 3 make 9, 4 make 16, 5 make 25.</p>
+        <p>Words are checked against the Canadian English dictionary. In Daily and Free, a word that isn’t in it costs a try, and the third one ends the game. A word you already found costs nothing.</p>
+        <p>Your rank is your share of the grid’s points: Apprentice from 5 %, Builder 15 %, Crafter 30 %, Architect 50 %, Master 70 %.</p>
+      </section>
+      <section>
+        <h2>Hints</h2>
+        <p>Before a free game, a replayed day or a match you can switch on hints, such as numbers on the tiles or a mark where words start. The daily has none. A score played with hints is marked on the leaderboard.</p>
+      </section>
+      <section>
+        <h2>Past answers</h2>
+        <p>Once a day is over, its full word list appears under Past answers, with your own words marked. A day you missed can be played there once. It counts for no board and no streak.</p>
+      </section>
+      <section>
+        <h2>Streak, leaderboards and friends</h2>
+        <p>A day counts for your streak once you find a word in its daily. The button with the bars, at the top, opens the leaderboards, your own record and the friends board, where a small group compares its daily scores.</p>
+      </section>
+      <section>
+        <h2>Your player</h2>
+        <p>There is no login: a cookie in this browser is your player. A recovery code, made in Settings, brings your player back if the cookie is lost, or onto another device.</p>
+      </section>
+      <section>
+        <h2>Keyboard</h2>
+        <p>In Daily and Free, type two letters to pick a tile. Backspace takes the last tile back, Enter submits, and Escape clears the word.</p>
+      </section>
+    </div>
   </section>
 
   <section class="screen" id="screen-game" hidden>
@@ -396,6 +478,26 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
+</dialog>
+<dialog class="help settings" id="settings" aria-labelledby="settings-title">
+  <div class="help-top">
+    <h2 class="help-title" id="settings-title">Settings</h2>
+    <button type="button" class="sheet-close" data-testid="settings-close" aria-label="Close" autofocus>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <fieldset class="theme-choice">
+    <legend>Appearance</legend>
+    <div class="theme-options">
+      <label><input type="radio" name="theme" value="system"><span>System</span></label>
+      <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+    </div>
+  </fieldset>
+  <!-- js/settings.js borrows "Save my player" from the leaderboards' "You" tab while this is open -->
+  <section class="settings-player" id="settings-player" aria-labelledby="settings-player-title">
+    <h3 id="settings-player-title">Your player: <span data-testid="settings-nick"></span></h3>
+  </section>
 </dialog>
 <dialog class="help end-confirm" id="end-confirm" aria-labelledby="end-confirm-title">
   <h2 class="help-title" id="end-confirm-title">End this game?</h2>

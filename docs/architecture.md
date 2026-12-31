@@ -48,14 +48,16 @@ TRUR/
 ├─ web/                    the only static root (S9)
 │  ├─ index.html           single page, no inline script/style (CSP)
 │  ├─ css/app.css          tokens + layout from the approved Claude Design
-│  ├─ js/main.js           ES-module entry: boot, /api/users/me, screen switching
+│  ├─ js/main.js           ES-module entry: boot, /api/users/me, the nickname prompt, the mode switch
+│  ├─ js/welcome.js        the welcome screen: daily, free, multiplayer, past answers, settings, help; the logo leads back to it
+│  ├─ js/settings.js       light/dark/system, and the settings <dialog>, which borrows "Save my player" from the You tab
 │  ├─ js/api.js            fetch wrapper (JSON, same-origin, parses the error envelope)
 │  ├─ js/game.js           selection/undo/clear, submit, reject animation (textContent only)
 │  ├─ js/grid.js           grid render + sizing (fixed on desktop, measured on phones), shared with match.js (mobile.md §5)
 │  ├─ js/sheet.js          <dialog> bottom sheet for phones: found list, End confirm (mobile.md §6.3–6.4)
 │  ├─ js/boards.js         monthly + daily boards with the "You" tab, past answers view
 │  ├─ js/effects.js        feedback when a word lands: tile pop, score count-up, block burst, phone buzz; all off under reduced motion
-│  ├─ js/help.js           "How to play" <dialog>: once after the nickname screen, and from the "?" in the action area
+│  ├─ js/help.js           "How to play" <dialog>: once over a new player's first game, from the "?" in the action area and from the help screen
 │  ├─ js/recovery.js       the recovery code: "Save my player" on the You tab, the recovery form on the nickname screen
 │  ├─ js/share.js          a daily result as an emoji ladder without spoilers; share sheet on touch, clipboard elsewhere
 │  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge

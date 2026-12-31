@@ -278,11 +278,19 @@ def fake_api(page: Page, lex: Lexicon) -> FakeApi:
 
 
 def register(page: Page, nickname: str = "Tester") -> None:
-    """Flow 1's first step: the nickname prompt, then the first free game."""
+    """Flow 1's first steps: the nickname prompt, the welcome screen, then the first free game."""
     page.locator("#nick").fill(nickname)
     page.get_by_role("button", name="Play").click()
+    page.locator('[data-testid="welcome-free"]').click()
     page.locator('[data-testid="grid"] .tile').first.wait_for()
     page.locator('[data-testid="help-done"]').click()  # a new player's first game opens with the rules (U1)
+
+
+def enter(page: Page) -> None:
+    """From the welcome screen into the solo game a FakeApi answers with. It never has an open game, so the
+    hints are offered first; "No hints" keeps what the test set up."""
+    page.locator('[data-testid="welcome-free"]').click()
+    page.locator('[data-testid="hints-cancel"]').click()
 
 
 @pytest.fixture

@@ -49,7 +49,7 @@ export function forgetCode() {
 
 // --- coming back with a code, from the nickname screen ---
 
-// done runs once this browser is the recovered player.
+// done(nickname) runs once this browser is the recovered player.
 export function setupRecovery(done) {
   const newForm = document.getElementById("nick-form");
   const form = document.getElementById("recover-form");
@@ -74,8 +74,8 @@ export function setupRecovery(done) {
     event.preventDefault();
     error.hidden = true;
     try {
-      await api.recover(document.getElementById("recover-nick").value.trim(), document.getElementById("recover-code").value);
-      await done();
+      const player = await api.recover(document.getElementById("recover-nick").value.trim(), document.getElementById("recover-code").value);
+      done(player.nickname);
     } catch (err) {
       error.textContent = err instanceof ApiError && err.code === "rate_limited"
         ? "Too many tries. Please wait an hour and try again." : message(err);

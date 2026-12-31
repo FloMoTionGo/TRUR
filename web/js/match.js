@@ -36,6 +36,7 @@ let busy = false;
 let builtFor = null;  // the match whose grid is on screen: a reconnect repaints instead of rebuilding
 let warned = false;
 let vote = null;      // { matchId, candidates, ranking: [id], sent, endsAt, progress }
+let cancelTo = null;  // where Cancel in the queue leads: the welcome screen, or null for a solo game (Multi pressed in the header)
 
 observeGrid(grid);
 
@@ -78,7 +79,8 @@ const errorText = (err) => (err instanceof ApiError ? err.message : "Something w
 // The Multi button: come back to the queue or match this player is already in, or join the queue. Whoever
 // finds it empty opens the next match and chooses its hints; whoever finds a match forming is shown its
 // hints first, and joining is agreeing to them (H1). Backing out leaves the player where they were.
-export async function openMatch() {
+export async function openMatch(back = cancelTo) {
+  cancelTo = back;
   for (let tries = 0; tries < 3; tries += 1) {
     let view;
     try {
@@ -122,7 +124,8 @@ function showJoinError(err) {
 }
 
 // At boot: a results link (#match/<id>), or a match or queue this player is still in after a reload.
-export async function resumeMatch() {
+export async function resumeMatch(back) {
+  cancelTo = back;
   const link = RESULTS_LINK.exec(location.hash);
   if (link) {
     await openResults(link[1]);
@@ -360,7 +363,9 @@ function showMessage(title, text) {
 }
 
 $("lobby-cancel").addEventListener("click", async () => {
+  const back = phase === "queued" ? cancelTo : null; // on the notes the same button says "Play solo"
   await leaveMatch();
+  if (back) return back();
   try {
     await startGame("free");
   } catch (err) {

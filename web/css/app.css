@@ -103,7 +103,7 @@ button:disabled { cursor: default; }
   align-items: center;
   gap: 20px;
 }
-.brand { display: flex; align-items: center; gap: 10px; }
+.brand { padding: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; } /* a button: to the welcome screen */
 .brand img { width: 27px; height: 27px; display: none; } /* the compact logo stands in for the wordmark on narrow phones */
 /* the wordmark: four letter blocks, coloured like the logo's diagonal */
 .wordmark { display: flex; gap: 4px; padding-bottom: 3px; font-weight: 700; font-size: 18px; }
@@ -770,7 +770,71 @@ button:disabled { cursor: default; }
 .is-dark .nick-error { color: #F0A59C; }
 .recover-open { margin-top: -12px; min-height: 24px; }
 #screen-nickname[data-recovering="true"] .logo-full { display: none; } /* the second field needs the room */
-/* "Save my player" on the leaderboards' "You" tab (B1) */
+/* --- welcome: where a visit starts. Three blocks to play, the past answers, then settings and help --- */
+#screen-welcome { overflow-y: auto; }
+.welcome-main { flex: 1 0 auto; width: 100%; max-width: 440px; margin: 0 auto; padding: 16px 12px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+.welcome-top { display: flex; align-items: center; gap: 16px; }
+.welcome-title { margin: 0; font-size: 28px; line-height: 1.1; overflow-wrap: anywhere; }
+.welcome-sub { margin: 4px 0 0; font-size: 15px; color: var(--muted); }
+.welcome-play { display: flex; flex-direction: column; gap: 12px; }
+.welcome-go {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 16px 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: var(--tile);
+  color: var(--tile-ink);
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 var(--tile-edge);
+}
+.welcome-first { background: var(--orange); color: var(--on-orange); box-shadow: 0 4px 0 var(--orange-edge); }
+/* each way to play starts with a letter pair, as every word in the game does */
+.welcome-tile {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ground);
+  color: var(--ink);
+  border-radius: 12px;
+  font-family: var(--font-tile);
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 1px;
+}
+.welcome-text { min-width: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.3; }
+.welcome-text strong { font-size: 19px; line-height: 1.2; }
+.welcome-more { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.welcome-past { grid-column: 1 / -1; min-height: 56px; padding: 8px 16px; background: var(--panel); color: var(--ink); box-shadow: 0 4px 0 var(--panel-edge); }
+.welcome-past strong { font-size: 16px; }
+.welcome-past .welcome-text > span { color: var(--muted); }
+
+/* --- help: the rules and the rest, one scrolling column --- */
+.guide-main { flex: 1; min-height: 0; padding: 4px 24px 24px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; }
+.guide-main section { max-width: 62ch; }
+.guide-main h2 { margin: 0; font-size: 18px; }
+.guide-main p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; }
+.guide-main .button { margin: 12px 0 4px; }
+
+/* --- settings: light or dark, and the recovery code --- */
+.theme-choice { margin: 0; padding: 0; border: 0; }
+.theme-choice legend, .settings-player h3 { margin: 0 0 8px; padding: 0; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.theme-options { display: flex; gap: 2px; padding: 4px; background: var(--panel); border-radius: 999px; }
+.theme-options label { position: relative; flex: 1; cursor: pointer; }
+.theme-options input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.theme-options span { min-height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 999px; font-size: 15px; font-weight: 500; }
+.theme-options input:checked + span { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.theme-options input:focus-visible + span { outline: 3px solid var(--frame); outline-offset: 2px; }
+.settings .save { padding: 0; }
+.settings .save .button { align-self: flex-start; }
+
+/* "Save my player" on the leaderboards' "You" tab, and in the settings while they are open (B1) */
 .save { padding: 0 12px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .save-text { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 .save-box { align-self: stretch; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--panel); border-radius: 14px; }
@@ -989,6 +1053,8 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   .bar { min-height: 0; padding: 0 12px; flex-wrap: wrap; column-gap: 8px; row-gap: 0; }
   .bar::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
   .brand, .bar-end { min-height: 48px; }
+  /* 44 px wide with the 27 px logo; half of what that adds reaches into the bar's own padding */
+  .brand { margin-left: -9px; padding: 0 8px 0 9px; }
   .bar-end { gap: 8px; }
   .icon-button { width: 44px; height: 44px; }
   .wordmark { padding-bottom: 0; }
@@ -1175,8 +1241,11 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   .toast-body { padding: 6px 12px 8px; font-size: 13px; line-height: 1.35; }
   .toast-hint { display: none; }
 
+  /* the help scrolls with its screen, like every other column here */
+  .guide-main { flex: none; padding: 4px 12px 24px; overflow-y: visible; }
+
   /* press feedback replaces the tap highlight: the pressed offset, without the shadow */
-  .button:active:not(:disabled) { transform: translateY(4px); box-shadow: none; }
+  .button:active:not(:disabled), .welcome-go:active { transform: translateY(4px); box-shadow: none; }
   .icon-button:active { transform: translateY(2px); }
 }
 
@@ -1420,6 +1489,11 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   .wordmark { display: none; } /* the right column is a narrow phone's width: the compact logo, as under 400 px */
   .brand img { display: block; }
   .screen:not(#screen-game):not(#screen-match) > * { width: 100%; max-width: 720px; margin-inline: auto; }
+  /* welcome: the three ways to play on the left, everything else beside them */
+  .welcome-main { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 12px 16px; padding: 8px 12px; }
+  .welcome-play { grid-column: 1; grid-row: 1 / span 2; }
+  .welcome-top { grid-column: 2; grid-row: 1; }
+  .welcome-more { grid-column: 2; grid-row: 2; }
 
   .app:has(#screen-game:not([hidden]), #screen-match:not([hidden])) {
     display: grid;
@@ -1453,4 +1527,9 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
   #screen-game .solution, #screen-match .solution { grid-column: 2; grid-row: 4; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
   .toast { left: auto; right: 12px; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
   .popups { right: 12px; left: auto; transform: none; width: min(380px, calc(40% - 24px)); min-width: 276px; }
+}
+
+/* a short phone, or one on its side: the greeting without the logo, so nothing needs scrolling */
+@media (max-height: 599px) {
+  .welcome-top .logo-full { display: none; }
 }

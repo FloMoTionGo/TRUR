@@ -859,3 +859,23 @@ Marked build by the owner on 2026-11-29, with: one group per player, the month r
 
 **Dependencies:** T31, B1 · **Files:** to be planned · **Scope:** L
 
+### W1: Welcome screen
+**Description:** Asked for by the owner on 2026-12-31: a first screen that leads to the daily, a free game, multiplayer, the settings, yesterday's and earlier daily words, and the documentation and help. Decisions: docs/plan.md, "Welcome screen".
+**Acceptance criteria:**
+- [x] A visit and a new nickname lead to it, and no game is started before a button is pressed
+- [x] Each of the six buttons leads on, and Back, the browser's Back and the logo lead back; the logo is off during a match and its vote
+- [x] A reload in the middle of a free or daily game returns to that game and never starts a new one
+- [x] Fits every test device from 320 px, portrait and landscape, without scrolling (tests/e2e/test_welcome.py)
+- [x] The Linux layout baseline has the three new states (welcome, guide, settings): from the first CI run's trace artifact
+
+**Dependencies:** none · **Files:** web/js/welcome.js, web/js/settings.js, web/js/{main,screens,game,match,boards,help,recovery}.js, web/index.html, web/css/app.css, tests/e2e/* · **Scope:** M
+
+### W2: Picked tiles in a tray, drag to reorder
+**Description:** The picked tiles sit in a row under the grid, in word order, and can be moved. Built on 2026-12-25, merged on 2026-12-31 (owner). On desktop the solo game's tray takes the full-width row and the word stands beside the buttons; on phones, and in Multi on every screen, the tray takes the word's place while tiles are picked.
+**Acceptance criteria:**
+- [x] A chip moves by mouse, pen, finger, or the left and right arrow keys, in the solo game and in Multi (tests/e2e/test_tray.py)
+- [x] Up to 10 chips fit the row from 320 px
+- [x] No word is cut off beside the buttons: checked with every solution of 12 and 14 letters in the committed daily pairs, with and without hints
+- [x] Both layout baselines measured on their own system
+
+**Dependencies:** none · **Files:** web/js/tray.js, web/js/{game,match}.js, web/index.html, web/css/app.css, docs/mobile.md, tests/e2e/* · **Scope:** S

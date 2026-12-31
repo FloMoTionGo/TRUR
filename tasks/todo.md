@@ -873,7 +873,7 @@ Marked build by the owner on 2026-11-29, with: one group per player, the month r
 ### W2: Picked tiles in a tray, drag to reorder
 **Description:** The picked tiles sit in a row under the grid, in word order, and can be moved. Built on 2026-12-25, merged on 2026-12-31 (owner). On desktop the solo game's tray takes the full-width row and the word stands beside the buttons; on phones, and in Multi on every screen, the tray takes the word's place while tiles are picked.
 **Acceptance criteria:**
-- [x] A chip moves by mouse, pen, finger, or the left and right arrow keys, in the solo game and in Multi (tests/e2e/test_tray.py)
+- [x] A chip moves by mouse, finger, or the left and right arrow keys; the finger drag is tested in the solo game and in Multi on every phone size (tests/e2e/test_tray.py)
 - [x] Up to 10 chips fit the row from 320 px
 - [x] No word is cut off beside the buttons: checked with every solution of 12 and 14 letters in the committed daily pairs, with and without hints
 - [x] Both layout baselines measured on their own system

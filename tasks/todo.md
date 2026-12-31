@@ -866,6 +866,6 @@ Marked build by the owner on 2026-11-29, with: one group per player, the month r
 - [x] Each of the six buttons leads on, and Back, the browser's Back and the logo lead back; the logo is off during a match and its vote
 - [x] A reload in the middle of a free or daily game returns to that game and never starts a new one
 - [x] Fits every test device from 320 px, portrait and landscape, without scrolling (tests/e2e/test_welcome.py)
-- [ ] The Linux layout baseline has the three new states (welcome, guide, settings): from the first CI run's trace artifact
+- [x] The Linux layout baseline has the three new states (welcome, guide, settings): from the first CI run's trace artifact
 
 **Dependencies:** none · **Files:** web/js/welcome.js, web/js/settings.js, web/js/{main,screens,game,match,boards,help,recovery}.js, web/index.html, web/css/app.css, tests/e2e/* · **Scope:** M

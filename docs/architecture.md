@@ -62,7 +62,7 @@ TRUR/
 │  ├─ js/share.js          a daily result as an emoji ladder without spoilers; share sheet on touch, clipboard elsewhere
 │  ├─ js/stats.js          the daily record: four numbers and 30 day blocks, the header's streak badge
 │  ├─ js/events.js         batches tile events (≤50, ≥1 s apart)
-│  ├─ js/match.js          multiplayer: queue, countdown, match, showcase word, vote, results, results link
+│  ├─ js/match.js          multiplayer: lobby, countdown, match, showcase word, vote, results, results link
 │  ├─ js/stream.js         EventSource wrapper for /api/match/stream
 │  ├─ img/logo.svg, img/logo-compact.svg, favicon.svg (+ PNG home-screen icons, mobile.md §6.9)
 │  ├─ manifest.webmanifest optional home-screen install (P17)
@@ -389,6 +389,7 @@ It runs with `uvicorn trur.app:create_app --factory --workers 1`. It has to be o
 | --- | --- | --- |
 | `POST /api/match/queue` | `{}` | 200 MatchView (`queued`) |
 | `POST /api/match/queue/leave` | `{}` | 204 |
+| `POST /api/match/queue/ready` | `{"ready": true}`, or `{"ready": false}` | 200 MatchView |
 | `GET /api/match/current` | – | 200 MatchView |
 | `GET /api/match/stream` | – | 200 `text/event-stream`, starting with `snapshot`; 204 when idle |
 | `POST /api/match/{id}/submit` | `{"tiles":[[row,col],…]}` | 200 `{status, word, changes}`, no points |

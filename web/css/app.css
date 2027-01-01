@@ -1271,6 +1271,8 @@ tr[data-me="true"] .board-tag { background: transparent; color: inherit; border-
 .lobby-text { margin: 0; max-width: 400px; color: var(--muted); font-size: 15px; line-height: 1.5; text-align: center; }
 .lobby-players { list-style: none; margin: 0; padding: 0; max-width: 480px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .lobby-players li { padding: 6px 14px; background: var(--panel); border-radius: 18px; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.lobby-players li[data-ready] span { font-weight: 500; font-size: 13px; }
+.lobby-players li[data-ready="true"] { background: var(--tile); color: var(--tile-ink); }
 .lobby-count { font-family: var(--font-tile); font-weight: 700; font-size: 96px; line-height: 1; }
 .lobby-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 

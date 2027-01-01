@@ -442,6 +442,12 @@ class NoInput(Strict):
     """{}: the route takes no input."""
 
 
+class ReadyInput(Strict):
+    """The Ready button: true agrees to start the match, false takes it back."""
+
+    ready: bool
+
+
 class Ballot(Strict):
     """Candidate ids from the caller's ballot, best first. The lobby judges them, so a bad ballot of
     any kind (no entry or more than three, a repeated or unknown id, your own word) is 422 invalid_ballot."""
@@ -479,6 +485,11 @@ async def match_queue(body: QueueJoin, request: Request, player: MatchPlayer) ->
 async def match_leave(body: NoInput, request: Request, player: MatchPlayer) -> Response:
     _lobby(request).leave(player["id"], _now(request))
     return Response(status_code=204)
+
+
+@router.post("/api/match/queue/ready", dependencies=POST)
+async def match_ready(body: ReadyInput, request: Request, player: MatchPlayer) -> dict:
+    return _lobby(request).ready(player["id"], body.ready, _now(request))
 
 
 @router.get("/api/match/current")

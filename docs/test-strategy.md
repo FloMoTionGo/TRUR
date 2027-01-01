@@ -519,10 +519,11 @@ How [multiplayer.md](multiplayer.md) gets tested. Names come from its §6. Draft
 ### Step M4: lobby (unit, `test_lobby.py`)
 
 **Queue:**
-- The 1st player alone never forms a match. The 2nd starts the fill window, the 6th forms the match at once, and a 7th starts a new queue.
+- The 1st player alone never forms a match. From the 2nd on, the match forms once everyone present is ready, never by the clock. A 7th player is in line for the next match.
+- Ready can be taken back. A later player has to agree too, a leave no longer holds the others up, and a player left alone isn't ready any more.
 - **Queue timeout:**
-  - It fires at 120 s, but not inside a fill window. P1 joins at 0 s and P2 at 115 s → a match, no timeout.
-  - A leave during the fill window that drops it to 1 player → no match.
+  - It fires at 120 s for a player who isn't ready. P1 joins at 0 s and P2 at 115 s → P1's time starts again.
+  - One of three never presses Ready → dropped at 120 s, and the other two play.
 - **Closed streams:**
   - A stream gone for 10.0 s → the player stays queued. At 10.001 s → dropped.
   - Joining without ever opening a stream → dropped after 10 s.
@@ -609,7 +610,7 @@ How [multiplayer.md](multiplayer.md) gets tested. Names come from its §6. Draft
 ### Step M6: frontend (E2E flow 10)
 
 Two `browser.new_context()` on `live_match_server`, with separate cookies and nicknames:
-- Both queue and see the fill countdown, then 3-2-1 without a grid. After GO, both see GARDEN × SUMMER (a seeded pick).
+- Both queue and see each other in the lobby. Nothing starts until both have pressed Ready, then 3-2-1 without a grid. After GO, both see GARDEN × SUMMER (a seeded pick).
 - Player 1 plays GEAR:
   - player 2 sees "*nickname* found a 4-letter word" (auto-waiting `expect`; popups stay at least 3 s)
   - GE and AR show `data-pct="50"` on both screens

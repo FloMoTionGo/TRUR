@@ -28,7 +28,7 @@ const ACTIVE = new Set(["queued", "forming", "countdown", "running", "voting"]);
 let phase = "idle";   // idle | queued | forming | countdown | running | voting | results | message
 let stream = null;
 let match = null;     // { id, players, word1, word2, pct: [row][col], locked: Set("r,c"), found: [], showcase }
-let queue = null;     // { waiting, fillAt, timeoutAt }, times on performance.now()
+let queue = null;     // { waiting, players: [{ nickname, ready, you }], open, hints }: the lobby as the server sends it
 let startsAt = null;
 let endsAt = null;
 let selection = [];   // [[row, col], …] in click order
@@ -221,10 +221,12 @@ function onEvent(name, data) {
     case "snapshot":
       return applyView(data);
     case "queue":
-      queue = { ...queue, waiting: data.waiting, fillAt: at(data.fill_ends_in_ms) };
-      return renderLobby();
+      queue = data;
+      return renderLobby(true);
     case "queue_timeout":
-      return showMessage("No other players right now", "Nobody else joined within 2 minutes. Try again later, or play solo.");
+      return queue && queue.open
+        ? showMessage("Taken out of the lobby", "You didn’t press Ready for 2 minutes. Join again whenever you like.")
+        : showMessage("No other players right now", "Nobody else joined within 2 minutes. Try again later, or play solo.");
     case "server_busy":
       return showMessage("Server busy", "Try again later.");
     case "match_found":
@@ -267,8 +269,7 @@ function applyView(view) {
   switch (view.state) {
     case "queued":
       phase = "queued";
-      queue = { waiting: view.queue.waiting, fillAt: at(view.queue.fill_ends_in_ms), timeoutAt: at(view.queue.timeout_in_ms),
-        hints: view.queue.hints || [] };
+      queue = view.queue;
       return renderLobby();
     case "forming":
       phase = "forming";
@@ -305,36 +306,63 @@ const hintsLine = (names) => (names && names.length ? ` Hints: ${hintsText(names
 
 // --- queue, match found and 3-2-1 ---
 
-function renderLobby() {
+// Who is in the lobby and what it waits for. Nothing counts down here: the match starts when everyone is ready.
+function lobbyWords() {
+  const me = queue.players.find((p) => p.you);
+  const waitingFor = queue.players.filter((p) => !p.ready && !p.you).map((p) => p.nickname);
+  if (!me) return ["This match is full", "You are next in line: when these players start, you can get ready for the match after."];
+  if (!queue.open) return ["Looking for players…", "Waiting for a second player. You start together, once everyone is ready."];
+  if (!me.ready) return ["Ready to start?", `The match starts when ${queue.players.length === 2 ? "both" : `all ${queue.players.length}`} players are ready.`];
+  return ["You’re ready", waitingFor.length ? `Waiting for ${listText(waitingFor)}.` : "Everyone is ready."];
+}
+
+const listText = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+
+// The players' names; in the lobby each with whether they are ready, in words as well as colour.
+function renderPlayers(list) {
+  const root = $("lobby-players");
+  const key = JSON.stringify(list);
+  root.hidden = list.length === 0;
+  if (root.dataset.players === key) return;
+  root.dataset.players = key;
+  root.replaceChildren(...list.map((p) => {
+    const li = document.createElement("li");
+    li.textContent = p.you ? `${p.nickname} (you)` : p.nickname;
+    if (p.ready !== undefined) {
+      li.dataset.ready = String(p.ready);
+      const state = document.createElement("span");
+      state.textContent = p.ready ? "ready" : "not ready";
+      li.append(" ", state);
+    }
+    return li;
+  }));
+}
+
+function renderLobby(changed = false) {
   const title = $("lobby-title");
   const text = $("lobby-text");
   const count = $("lobby-count");
-  const players = $("lobby-players");
   const cancel = $("lobby-cancel");
+  const ready = $("lobby-ready");
   $("lobby-again").hidden = true;
   if (phase === "queued") {
-    setText(title, "Looking for players…");
+    const [head, line] = lobbyWords();
+    if (changed && text.textContent !== line + hintsLine(queue.hints)) announce("status", `${head} ${line}`);
+    setText(title, head);
+    setText(text, line + hintsLine(queue.hints));
     count.hidden = true;
-    players.hidden = true;
-    const fill = queue.fillAt === null ? null : secondsLeft(queue.fillAt);
-    setText(text, (fill !== null
-      ? `${queue.waiting} players waiting. The match starts in ${fill} s.`
-      : "Waiting for a second player. The match starts as soon as someone joins.") + hintsLine(queue.hints));
+    renderPlayers(queue.players.length > 1 ? queue.players : []);
     cancel.hidden = false;
     setText(cancel, "Cancel");
+    const me = queue.players.find((p) => p.you);
+    ready.hidden = !queue.open;
+    setText(ready, me && me.ready ? "I’m not ready" : "Ready");
+    ready.classList.toggle("button-primary", !(me && me.ready));
   } else {
     setText(title, "Match found");
-    const names = match.players.join("\n");
-    if (players.dataset.names !== names) {
-      players.dataset.names = names;
-      players.replaceChildren(...match.players.map((name) => {
-        const li = document.createElement("li");
-        li.textContent = name;
-        return li;
-      }));
-    }
-    players.hidden = false;
+    renderPlayers(match.players.map((nickname) => ({ nickname })));
     cancel.hidden = true; // the players are fixed now (§4)
+    ready.hidden = true;
     if (phase === "countdown") {
       const s = secondsLeft(startsAt);
       count.hidden = false;
@@ -348,6 +376,23 @@ function renderLobby() {
   show("lobby");
 }
 
+// The answer isn't drawn: the stream brings every change in order, this one included, and an answer that
+// arrives after a later change would put the lobby back.
+let sendingReady = false;
+$("lobby-ready").addEventListener("click", async () => {
+  const me = queue.players.find((p) => p.you);
+  if (!me || sendingReady) return;
+  sendingReady = true;
+  try {
+    await api.matchReady(!me.ready);
+  } catch (err) {
+    setText($("lobby-text"), errorText(err));
+    announce("alert", errorText(err));
+  } finally {
+    sendingReady = false;
+  }
+});
+
 function showMessage(title, text) {
   closeStream();
   phase = "message";
@@ -355,6 +400,7 @@ function showMessage(title, text) {
   setText($("lobby-text"), text);
   $("lobby-count").hidden = true;
   $("lobby-players").hidden = true;
+  $("lobby-ready").hidden = true;
   $("lobby-cancel").hidden = false;
   setText($("lobby-cancel"), "Play solo");
   $("lobby-again").hidden = false;
@@ -763,7 +809,7 @@ byTestId("res-solo").addEventListener("click", async () => {
 // --- one clock for the lobby, the match and the vote ---
 
 setInterval(() => {
-  if (phase === "queued" || phase === "countdown") renderLobby();
+  if (phase === "countdown") renderLobby();
   else if (phase === "running") renderTimer();
   else if (phase === "voting") renderVoteTimer();
 }, 250);

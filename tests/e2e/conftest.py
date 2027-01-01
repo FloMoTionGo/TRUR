@@ -171,8 +171,10 @@ class FakeApi:
             return route.fulfill(json=self.match_view or {"state": "idle", "queue": None, "forming": self.forming, "match": None})
         if request.method == "POST" and path == "/api/match/queue":
             self.queued_with = json.loads(request.post_data)["hints"]
-            queue = {"waiting": 1 + (self.forming or {}).get("waiting", 0), "fill_ends_in_ms": None, "timeout_in_ms": 120_000,
-                     "hints": self.queued_with}
+            others = (self.forming or {}).get("waiting", 0)
+            queue = {"waiting": 1 + others, "open": others > 0, "hints": self.queued_with,
+                     "players": [{"nickname": f"Player {i + 1}", "ready": False, "you": False} for i in range(others)]
+                     + [{"nickname": self.nickname, "ready": False, "you": True}]}
             self.match_view = {"state": "queued", "queue": queue, "forming": None, "match": None}
             return route.fulfill(json=self.match_view)
         if request.method == "POST" and path == "/api/match/queue/leave":

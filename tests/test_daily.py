@@ -601,6 +601,7 @@ def test_no_route_leaks_todays_unfound_words(player: Player, client: TestClient,
         ("POST", "/api/match/queue"): [alice.post(f"{MATCH}/queue", json={})],
         ("GET", "/api/match/current"): [alice.get(f"{MATCH}/current")],
         ("POST", "/api/match/queue/leave"): [alice.post(f"{MATCH}/queue/leave", json={})],
+        ("POST", "/api/match/queue/ready"): [alice.post(f"{MATCH}/queue/ready", json={"ready": True})],
         ("GET", "/api/match/stream"): [alice.get(f"{MATCH}/stream")],  # idle by now: 204
         ("POST", "/api/match/{match_id}/submit"): [alice.post(f"{MATCH}/{NO_MATCH}/submit", json={"tiles": DEMOCRATIC})],
         ("POST", "/api/match/{match_id}/showcase"): [alice.post(f"{MATCH}/{NO_MATCH}/showcase", json={"tiles": DEMOCRATIC})],

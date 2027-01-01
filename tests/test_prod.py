@@ -45,6 +45,7 @@ ROUTES = {
     ("POST", "/api/friends/leave"),
     ("POST", "/api/match/queue"),
     ("POST", "/api/match/queue/leave"),
+    ("POST", "/api/match/queue/ready"),
     ("GET", "/api/match/current"),
     ("GET", "/api/match/stream"),
     ("POST", "/api/match/{match_id}/submit"),

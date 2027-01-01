@@ -146,7 +146,7 @@
         <h2>Three ways to play</h2>
         <p><strong>Daily.</strong> One grid a day, the same for everyone, and one game each. Find a word of 10 or more letters to win the day. A new one starts at midnight UTC.</p>
         <p><strong>Free.</strong> A new pair of words each game, up to 20 games a day.</p>
-        <p><strong>Multiplayer.</strong> 2–6 players share one grid for 3 minutes. Each time a tile is used, its value halves for everyone. After play you vote on each other’s showcase words, for up to 5 bonus points.</p>
+        <p><strong>Multiplayer.</strong> 2–6 players share one grid for 3 minutes, and start once everyone has pressed Ready. Each time a tile is used, its value halves for everyone. After play you vote on each other’s showcase words, for up to 5 bonus points.</p>
       </section>
       <section>
         <h2>Points, tries and ranks</h2>
@@ -385,11 +385,12 @@
   <!-- multiplayer (docs/multiplayer.md §8): queue, match found and 3-2-1, and the notes -->
   <section class="screen screen-center" id="screen-lobby" hidden>
     <h1 class="lobby-title" id="lobby-title" data-testid="lobby-title">Looking for players…</h1>
-    <ul class="lobby-players" id="lobby-players" data-testid="lobby-players" aria-label="Players in this match" hidden></ul>
+    <ul class="lobby-players" id="lobby-players" data-testid="lobby-players" aria-label="Players" hidden></ul>
     <div class="lobby-count" id="lobby-count" data-testid="lobby-count" aria-hidden="true" hidden>3</div>
     <p class="lobby-text" id="lobby-text" data-testid="lobby-text"></p>
     <div class="lobby-actions">
       <button type="button" class="button" id="lobby-cancel" data-testid="lobby-cancel">Cancel</button>
+      <button type="button" class="button button-primary" id="lobby-ready" data-testid="lobby-ready" hidden>Ready</button>
       <button type="button" class="button button-primary" id="lobby-again" data-testid="lobby-again" hidden>Find a match</button>
     </div>
   </section>

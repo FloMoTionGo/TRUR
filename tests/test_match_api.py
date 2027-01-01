@@ -29,7 +29,6 @@ from trur.lobby import Lobby, PickJob, SaveJob
 
 M = "/api/match"
 NO_MATCH = "7b0c5a0e-3d2f-4c1e-9a77-1f6e2b9d8c40"
-FILL_S = 10  # MATCH_FILL_S in the test settings
 Player = Callable[[str], TestClient]
 
 
@@ -40,6 +39,13 @@ def coords(word: str) -> list[list[int]]:
 
 def queue(c: TestClient) -> dict:
     r = c.post(f"{M}/queue", json={})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def agree(c: TestClient, ready: bool = True) -> dict:
+    """Press Ready, or take it back. The MatchView."""
+    r = c.post(f"{M}/queue/ready", json={"ready": ready})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -59,10 +65,11 @@ class Host:
         return self.call(drive, self.lobby, self.clock, GARDEN)
 
     def start(self, *players: TestClient, go: bool = True) -> str:
-        """Queue these players and end the fill window; with go, tick on to GO. The match id."""
+        """Queue these players and have them press Ready; with go, tick on to GO. The match id."""
         for c in players:
             queue(c)
-        self.clock.advance(FILL_S)
+        for c in players:
+            agree(c)
         [job] = self.tick()
         if go:
             self.go()
@@ -92,6 +99,7 @@ def user_ids(db_path: Path) -> dict[str, str]:
 ROUTES = [
     ("POST", f"{M}/queue", {}),
     ("POST", f"{M}/queue/leave", {}),
+    ("POST", f"{M}/queue/ready", {"ready": True}),
     ("GET", f"{M}/current", None),
     ("GET", f"{M}/stream", None),
     ("POST", f"{M}/{NO_MATCH}/submit", {"tiles": coords("GEAR")}),
@@ -143,7 +151,8 @@ def test_queue_current_leave_and_the_idle_stream(host: Host, player: Player) -> 
     assert alice.get(f"{M}/current").json() == idle
     assert alice.get(f"{M}/stream").status_code == 204  # EventSource won't reconnect
     view = queue(alice)
-    assert view == {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000, "hints": []},
+    assert view == {"state": "queued", "queue": {"waiting": 1, "players": [{"nickname": "Alice", "ready": False, "you": True}],
+                                                 "open": False, "hints": []},
                     "forming": None, "match": None}
     assert queue(alice) == view  # already queued: the same view
     assert alice.get(f"{M}/current").json() == view
@@ -151,6 +160,30 @@ def test_queue_current_leave_and_the_idle_stream(host: Host, player: Player) -> 
         r = alice.post(f"{M}/queue/leave", json={})
         assert (r.status_code, r.content) == (204, b"")
     assert alice.get(f"{M}/current").json() == idle
+
+
+def test_ready_starts_the_match_once_everyone_has_pressed_it(host: Host, player: Player) -> None:
+    alice, bob = player("Alice"), player("Bob")
+    assert agree(alice)["state"] == "idle"  # not in the lobby: nothing to agree to
+    queue(alice)
+    queue(bob)
+    assert agree(alice)["queue"] == {
+        "waiting": 2, "open": True, "hints": [],
+        "players": [{"nickname": "Alice", "ready": True, "you": True}, {"nickname": "Bob", "ready": False, "you": False}],
+    }
+    host.clock.advance(10)  # no longer: these players have no stream, and are dropped after 10 s
+    assert host.tick() == []  # no countdown
+    assert agree(alice, False)["queue"]["players"][0]["ready"] is False
+    agree(bob)
+    assert host.tick() == []
+    agree(alice)
+    assert len(host.tick()) == 1
+    assert agree(alice)["state"] == "countdown"  # a late press changes nothing
+
+
+@pytest.mark.parametrize("bad", [{}, {"ready": "yes"}, {"ready": 1}, {"ready": None}])
+def test_ready_takes_a_boolean_only(host: Host, player: Player, bad: dict) -> None:
+    assert_envelope(player("Alice").post(f"{M}/queue/ready", json=bad), 422, "invalid_request")
 
 
 def test_joining_from_a_match_or_into_a_full_queue(host: Host, player: Player) -> None:
@@ -299,8 +332,10 @@ def paths(value: object, at: str = "") -> set[str]:
     return set()
 
 
+QUEUE = {"waiting", "players", "players[].nickname", "players[].ready", "players[].you", "open", "hints"}
+LOBBY = {f"queue.{k}" for k in QUEUE}
 VIEW = {
-    "state", "queue", "queue.waiting", "queue.fill_ends_in_ms", "queue.timeout_in_ms", "queue.hints", "match",
+    "state", "queue", *LOBBY, "match",
     "forming", "forming.waiting", "forming.hints", "match.hints", "match.hint_grids",
     *(f"match.{k}" for k in ("match_id", "players", "starts_in_ms", "ends_in_ms", "word1", "word2", "pct",
                              "locked", "found", "showcase", "vote")),
@@ -316,7 +351,7 @@ RESULTS = {
 REPLY = {"status", "word", "changes", "changes[].row", "changes[].col", "changes[].pct", "hint_grids"}
 EVENTS = {  # docs/multiplayer.md §6.5
     "snapshot": VIEW,
-    "queue": {"waiting", "fill_ends_in_ms"},
+    "queue": QUEUE,
     "match_found": {"match_id", "players", "starts_in_ms", "hints"},
     "start": {"word1", "word2", "ends_in_ms", "hint_grids"},
     "tiles": {"changes", "changes[].row", "changes[].col", "changes[].pct"},
@@ -347,7 +382,9 @@ def test_payloads_hold_only_what_the_player_may_see(host: Host, player: Player, 
         views.append((n, "queued", queue(c)))
         streams[n] = host.call(host.lobby.connect, ids[n], host.clock.now())  # what /stream relays
     look()
-    host.clock.advance(FILL_S)
+    for c in clients.values():
+        agree(c)
+    look()
     [pick] = host.call(host.lobby.tick, host.clock.now())
     look()  # forming
     host.call(host.lobby.pair_picked, pick.match_id, GARDEN, host.clock.now())
@@ -375,7 +412,7 @@ def test_payloads_hold_only_what_the_player_may_see(host: Host, player: Player, 
     events = {n: drain(q) for n, q in streams.items()}
 
     assert [state for n, state, _ in views if n == "Alice"] == [
-        "queued", "queued", "forming", "countdown", "running", "running", "voting", "idle"]
+        "queued", "queued", "queued", "forming", "countdown", "running", "running", "voting", "idle"]
     for n, state, view in views:
         assert paths(view) <= VIEW, (n, state)
     for r in replies:
@@ -481,7 +518,7 @@ class Table:
 
 @asynccontextmanager
 async def table(server: LiveServer, headers: dict[str, dict[str, str]]) -> AsyncIterator[Table]:
-    """The players queue and open their streams; the fill window and the countdown pass, and every
+    """The players queue, open their streams and press Ready; the countdown passes, and every
     stream has seen `start`."""
     async with httpx.AsyncClient(base_url=server.base_url, timeout=10) as http, AsyncExitStack() as stack:
         t = Table(http, server.clock, headers, {})
@@ -489,7 +526,8 @@ async def table(server: LiveServer, headers: dict[str, dict[str, str]]) -> Async
             assert (await http.post(f"{M}/queue", json={}, headers=h)).json()["state"] == "queued"
             t.streams[n] = await stack.enter_async_context(open_stream(http, h))
             assert (await t.streams[n].next())[0] == "snapshot"
-        server.clock.advance(FILL_S)
+        for h in headers.values():
+            assert (await http.post(f"{M}/queue/ready", json={"ready": True}, headers=h)).status_code == 200
         t.match_id = next(iter((await t.until("match_found")).values()))["match_id"]
         server.clock.advance(match.COUNTDOWN_S)
         assert {(s["word1"], s["word2"]) for s in (await t.until("start")).values()} == {("GARDEN", "SUMMER")}
@@ -677,7 +715,8 @@ def test_the_opener_sets_the_hints_and_joiners_have_to_agree(host: Host, player:
     assert bob.get(f"{M}/current").json()["state"] == "idle"
     joined = bob.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
     assert joined.status_code == 200 and joined.json()["queue"] == {
-        "waiting": 2, "fill_ends_in_ms": FILL_S * 1000, "timeout_in_ms": 120_000, "hints": ["counts", "starts"],
+        "waiting": 2, "open": True, "hints": ["counts", "starts"],
+        "players": [{"nickname": "Alice", "ready": False, "you": False}, {"nickname": "Bob", "ready": False, "you": True}],
     }
     assert alice.post(f"{M}/queue", json={"hints": []}).json()["state"] == "queued"  # already in: the same view
     # the opener leaves: the others agreed to these hints, so they stay
@@ -712,7 +751,8 @@ def test_a_match_with_hints_gives_each_player_their_own_numbers(host: Host, play
     alice, bob = player("Alice"), player("Bob")
     alice.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
     bob.post(f"{M}/queue", json={"hints": ["counts", "starts"]})
-    host.clock.advance(FILL_S)
+    agree(alice)
+    agree(bob)
     [job] = host.tick()
     forming = alice.get(f"{M}/current").json()["match"]
     assert (forming["hints"], forming["hint_grids"]) == (["counts", "starts"], None)  # named from the start, numbers from GO

@@ -194,10 +194,11 @@ The owner chose the averaged bonus on 2026-10-12. Step M2 re-ran this with `MIN_
 **Queue rules:**
 
 - A player can be in **one queue or one match at a time**. Solo games are separate and unaffected.
-- When the **2nd** player joins, a **10-second fill window** starts. Anyone who joins during it is in the same match.
-- The match forms when the window ends, or immediately when the **6th** player joins. Anyone who joins after that starts a new queue.
-- If leaves drop the queue below 2 players during the window, the window is cancelled. Each remaining player's 2-minute timeout still counts from their own join time.
-- **Queue timeout:** after **2 minutes** without a match, the player leaves the queue with "No other players right now". The timeout isn't checked while a fill window runs, because a match forms within 10 s anyway. It also stops a forgotten tab from keeping the Fly machine awake.
+- **Everyone agrees to start** (owner, 2027-01-01; it was a 10-second countdown after the 2nd player joined). From the **2nd** player on, everyone in the lobby sees who is there and gets a **Ready** button, which can be taken back. The match forms as soon as **everyone present is ready**. Nothing counts down before that; the 3-2-1 comes after it.
+- Whoever joins later has to agree too. Whoever leaves no longer holds the others up.
+- **Six play at most.** The 7th and later players are in line behind them, can't press Ready yet, and sit down when a place is free or the six have started.
+- A player who is **left alone** is no longer ready: they agreed to a match that won't happen.
+- **Queue timeout:** a player who isn't ready leaves after **2 minutes**, so a forgotten tab neither holds the others up nor keeps the Fly machine awake. No countdown is shown for it. The 2 minutes start again when a 2nd player arrives, when the player gets a place, takes Ready back, or is alone again. Alone, the page says "No other players right now"; with others there, "Taken out of the lobby". Players who are ready, or still in line, have no timeout.
 - **A closed stream:** a queued player whose live connection has been closed for **10 s** is dropped from the queue.
   - Joining without opening a stream counts as a closed stream.
   - A closed stream may only be noticed at the next keepalive (every 5 s), so in practice this takes 10–15 s.
@@ -209,8 +210,9 @@ The owner chose the averaged bonus on 2026-10-12. Step M2 re-ran this with `MIN_
 | --- | --- | --- | --- |
 | idle | `POST /queue` | queued | MatchView; 503 `server_busy` if the queue is full |
 | queued | `POST /queue/leave`, or stream closed for 10 s | idle | – (the stream closes) |
-| queued | 2 minutes, no fill window running | idle | `queue_timeout` |
-| queued | fill window ends, or 6th player | forming | – (the players are now fixed) |
+| queued | 2 minutes without being ready (not while in line) | idle | `queue_timeout` |
+| queued | `POST /queue/ready`, with at least 2 players there | queued | `queue` to everyone in the queue |
+| queued | everyone at the table is ready | forming | – (the players are now fixed) |
 | queued | ready to form, but `MATCH_MAX_ACTIVE` reached | idle | `server_busy` |
 | forming | pair picked (time T) | countdown | `match_found`, `starts_in_ms` = 3000 from T |
 | forming | no pair qualifies | idle | `match_cancelled` |
@@ -344,6 +346,7 @@ class Lobby:
     def __init__(self, lex, settings, hub, rng)             # rng: candidate ids and ballot order
     def join(self, user_id, nickname, sort_key, now) -> MatchView   # sort_key = nickname_key; 409 in_match, 503 server_busy
     def leave(self, user_id, now) -> None                   # idempotent; no-op outside the queue
+    def ready(self, user_id, on, now) -> MatchView          # agree to start, or take it back; no-op alone, in line or not queued
     def view(self, user_id, now) -> MatchView
     def connect(self, user_id, now) -> asyncio.Queue | None # subscribe + snapshot first; None when idle (→ 204)
     def submit(self, user_id, match_id, tiles, now) -> SubmitOutcome   # 404 if not a player of that match
@@ -395,6 +398,7 @@ The conventions in [architecture.md §3](architecture.md#3-api-contract) apply: 
 | --- | --- | --- | --- |
 | `POST /api/match/queue` | `{}` | 200 MatchView, `state:"queued"`. Already queued: the same view | 401; 409 `in_match`; 429 (`RL_QUEUE_JOINS_PER_PLAYER_HOUR`); 503 `server_busy` (queue full) |
 | `POST /api/match/queue/leave` | `{}` | 204, also when not queued | 401 |
+| `POST /api/match/queue/ready` | `{"ready":true}`, or `false` to take it back | 200 MatchView. Changes nothing for a player who is alone, in line or not queued | 401; 422 |
 | `GET /api/match/current` | – | 200 MatchView; `state:"idle"` when not queued or playing | 401 |
 | `GET /api/match/stream` | – | 200 `text/event-stream`, starting with `snapshot`; **204** when idle | 401 |
 | `POST /api/match/{id}/submit` | `{"tiles":[[row,col],…]}`, the same shape and limits as solo | 200 `{"status":"accepted"\|"duplicate"\|"rejected","word","changes":[{"row","col","pct"}]}`. **No points**; `changes` is empty unless accepted | 401; 404 (unknown, not a player, or already saved and dropped from memory); 409 `match_not_running` (countdown, or over but not yet saved); 409 `tile_locked`; 422 `invalid_tiles`; 429 under `MATCH_SUBMIT_MIN_GAP_S` since your last submit |
@@ -407,7 +411,10 @@ New error codes: 409 `in_match`, `match_not_running`, `tile_locked`, `match_not_
 ```jsonc
 // MatchView: GET current, POST queue, and the "snapshot" stream event
 {"state":"idle|queued|forming|countdown|running|voting",
- "queue":{"waiting":3,"fill_ends_in_ms":7000,"timeout_in_ms":95000} | null,
+ "queue":{"waiting":3,                                         // the queue, players in line included
+          "players":[{"nickname":"FloMo","ready":true,"you":false},…],  // who plays the next match, at most 6
+          "open":true,                                         // this player can press Ready
+          "hints":["counts"]} | null,
  "match":{"match_id":"uuid4","players":["FloMo","Ana"],
           "starts_in_ms":2100 | null, "ends_in_ms":41000 | null,  // clamped to ≥ 0
           "word1":"GARDEN" | null, "word2":"SUMMER" | null,      // null until running
@@ -436,7 +443,7 @@ New error codes: 409 `in_match`, `match_not_running`, `tile_locked`, `match_not_
 | Event | Sent to | Data |
 | --- | --- | --- |
 | `snapshot` | the new stream, always first | MatchView |
-| `queue` | everyone in the queue | `{waiting, fill_ends_in_ms}` |
+| `queue` | everyone in the queue, on every join, leave and Ready | the MatchView's `queue` |
 | `queue_timeout` | that player; the stream then closes | `{}` |
 | `server_busy` | a group that was ready but found no free match slot; the streams then close | `{}` |
 | `match_found` | the match's players | `{match_id, players, starts_in_ms}` |
@@ -535,8 +542,7 @@ Added to `Settings` ([architecture.md §5](architecture.md#5-configuration)): th
 | Variable | Default | Test | Note |
 | --- | --- | --- | --- |
 | `MATCH_MIN_PLAYERS` / `MATCH_MAX_PLAYERS` | 2 / 6 | same | |
-| `MATCH_FILL_S` | 10 | same | fill window after the 2nd player joins |
-| `MATCH_QUEUE_TIMEOUT_S` | 120 | same | |
+| `MATCH_QUEUE_TIMEOUT_S` | 120 | same | waiting alone, or not pressing Ready |
 | `MATCH_STREAM_GONE_S` | 10 | same | a queued player without a stream is dropped after this; a voting player without one counts as done |
 | `MATCH_SUBMIT_MIN_GAP_S` | 0.5 | 0, except in the gap test | lower than solo's 1 s, because it's a race |
 | `MATCH_MAX_ACTIVE` / `MATCH_MAX_QUEUE` | 8 / 24 | small values | sized to Fly's connection limit ([§6.8](#68-hosting-impact)) |
@@ -582,7 +588,7 @@ The audit rules from [plan.md: Security audit](plan.md#security-audit) apply to 
 
 These screens are added to the brief in [plan.md: Designed in Claude Design](plan.md#designed-in-claude-design), at 640×640 and in the phone sizes:
 
-7. **Quick-match queue:** players waiting, the fill countdown, **Cancel**.
+7. **Lobby:** the players with ready or not ready, **Ready**, **Cancel**.
 8. **Match found + 3-2-1:** the nicknames, with a large countdown and no grid.
 9. **Match screen:**
    - the grid, where every tile shows its percentage (100 %, 50 %, 25 %, 13 % …), and its colour fades with it
@@ -742,7 +748,7 @@ Applied on 2026-10-13, for phones ([mobile.md](mobile.md)):
 
 1. **Your own score is hidden too** during the match. You see your words without points.
 2. **The popup names the finder** ("FloMo found a 6-letter word"). The finder doesn't get the popup.
-3. **2–6 players** per match, with a 10-s fill window and a 2-min queue timeout.
+3. **2–6 players** per match, who all press Ready to start (owner, 2027-01-01), and a 2-min queue timeout.
 4. **A match always runs the full 3 minutes.** It doesn't end early, even if nobody can find more words.
 5. **Results list the words nobody found** right away, as in free play. Match boards never repeat on purpose, and today's and tomorrow's daily words are excluded.
 6. **A tile never drops below 1 %**, and every accepted word scores at least 1 point.

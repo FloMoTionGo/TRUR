@@ -1,6 +1,6 @@
 """E2E flow 10 (docs/test-strategy.md §6, step M6): two browsers play a match on the real backend.
 
-live_match_server shares its FakeClock with the test, so the fill window, the 3-2-1 and the end of play
+live_match_server shares its FakeClock with the test, so the 3-2-1 and the end of play
 pass only when the test advances the clock. Timer text isn't asserted: the fake clock and the browsers'
 own clocks differ.
 
@@ -22,7 +22,6 @@ from trur.solver import Lexicon
 pytestmark = pytest.mark.e2e
 
 SEL = '[data-testid="{}"]'
-FILL_S = 10  # Settings.match_fill_s
 DESKTOP = {"viewport": {"width": 1000, "height": 800}, "timezone_id": "UTC", "locale": "en-US", "color_scheme": "light"}
 
 
@@ -74,6 +73,15 @@ def join(page: Page) -> None:
         page.locator(SEL.format("hints-go")).click()  # the opener's hints dialog, or "Join" for a forming match (H1)
 
 
+def lobby(page: Page) -> list[str]:
+    return [flat(t) for t in page.locator(f'{SEL.format("lobby-players")} li').all_inner_texts()]
+
+
+def ready(*pages: Page) -> None:
+    for page in pages:
+        page.locator(SEL.format("lobby-ready")).click()
+
+
 @pytest.mark.parametrize("second", ["desktop", "se-bars"])
 def test_flow_10_a_match_between_two_browsers(second: str, new_context, playwright, live_match_server, lex: Lexicon) -> None:
     server = live_match_server
@@ -87,15 +95,25 @@ def test_flow_10_a_match_between_two_browsers(second: str, new_context, playwrig
         page.goto(server.base_url + "/")
         register(page, name)
 
-    # Both queue and see the fill countdown.
+    # Both wait in the lobby, and the match starts only once both have pressed Ready.
     join(ann)
     expect(ann.locator(SEL.format("lobby-text"))).to_contain_text("Waiting for a second player")
     join(bob)
     for page in (ann, bob):
-        expect(page.locator(SEL.format("lobby-text"))).to_contain_text("2 players waiting")
+        expect(page.locator(SEL.format("lobby-text"))).to_contain_text("when both players are ready")
+    assert lobby(ann) == ["Ann (you) not ready", "Bob not ready"]
+    server.clock.advance(60)  # nothing counts down
+    ready(ann)
+    expect(bob.locator(f'{SEL.format("lobby-players")} li').first).to_have_text("Ann ready")
+    expect(ann.locator(SEL.format("lobby-text"))).to_have_text("Waiting for Bob.")
+    ready(ann)  # taken back
+    expect(bob.locator(f'{SEL.format("lobby-players")} li').first).to_have_text("Ann not ready")
+    ready(ann)
+    expect(ann.locator(SEL.format("lobby-ready"))).to_have_text("I’m not ready")
+    expect(ann.locator(SEL.format("lobby-title"))).to_have_text("You’re ready")
 
-    # The fill window ends: the players and 3-2-1, without a grid.
-    server.clock.advance(FILL_S)
+    # Both agreed: the players and 3-2-1, without a grid.
+    ready(bob)
     for page in (ann, bob):
         expect(page.locator(SEL.format("lobby-title"))).to_have_text("Match found")
         expect(page.locator(f'{SEL.format("lobby-players")} li')).to_have_text(["Ann", "Bob"])
@@ -182,7 +200,8 @@ def test_restart_mid_match_shows_match_cancelled(
         page.goto(server.base_url + "/")
         register(page, name)
         join(page)
-    server.clock.advance(FILL_S)
+    expect(ann.locator(SEL.format("lobby-ready"))).to_be_visible()
+    ready(ann, bob)
     expect(ann.locator(SEL.format("lobby-title"))).to_have_text("Match found")
     server.clock.advance(match.COUNTDOWN_S)
     for page in (ann, bob):
@@ -200,3 +219,19 @@ def test_restart_mid_match_shows_match_cancelled(
         assert [t for t in streams if t > settled] == []
     finally:
         restarted.close()
+
+
+def test_a_silent_player_is_taken_out_and_the_other_waits_on(new_context, live_match_server) -> None:
+    server = live_match_server
+    ann, bob = new_context(**DESKTOP).new_page(), new_context(**DESKTOP).new_page()
+    for page, name in ((ann, "Ann"), (bob, "Bob")):
+        page.goto(server.base_url + "/")
+        register(page, name)
+        join(page)
+    ready(ann)
+    expect(ann.locator(SEL.format("lobby-title"))).to_have_text("You’re ready")
+    server.clock.advance(120)
+    expect(bob.locator(SEL.format("lobby-title"))).to_have_text("Taken out of the lobby")
+    expect(bob.locator(SEL.format("lobby-ready"))).to_be_hidden()
+    expect(ann.locator(SEL.format("lobby-title"))).to_have_text("Looking for players…")
+    expect(ann.locator(SEL.format("lobby-ready"))).to_be_hidden()

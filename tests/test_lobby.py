@@ -70,6 +70,17 @@ def join(lobby: Lobby, clock: FakeClock, *uids: str, stream: bool = True) -> dic
     return streams
 
 
+def agree(lobby: Lobby, clock: FakeClock, *uids: str) -> None:
+    """These players press Ready."""
+    for uid in uids:
+        lobby.ready(uid, True, clock.now())
+
+
+def table(lobby: Lobby, clock: FakeClock, uid: str) -> list[tuple[str, bool, bool]]:
+    """The players this one sees in the lobby: (nickname, ready, you)."""
+    return [(p["nickname"], p["ready"], p["you"]) for p in lobby.view(uid, clock.now())["queue"]["players"]]
+
+
 def drive(lobby: Lobby, clock: FakeClock, pick=GARDEN, saves: bool | None = None) -> list[PickJob | SaveJob]:
     """tick() at the clock's time and resolve its jobs at once (docs/test-strategy.md §6): a PickJob
     with `pick` (a pair, or LookupError), a SaveJob with `saves` (True, False, or None: left pending)."""
@@ -87,9 +98,9 @@ def drive(lobby: Lobby, clock: FakeClock, pick=GARDEN, saves: bool | None = None
 
 
 def start(lobby: Lobby, clock: FakeClock, players: str = "AB") -> str:
-    """Queue, form at the end of the fill window, pick GARDEN × SUMMER, tick to GO. The clock ends at starts_at."""
+    """Queue, everyone presses Ready, pick GARDEN × SUMMER, tick to GO. The clock ends at starts_at."""
     join(lobby, clock, *players)
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, *players)
     [job] = drive(lobby, clock)
     clock.advance(match.COUNTDOWN_S)
     drive(lobby, clock)
@@ -151,38 +162,91 @@ def state(lobby: Lobby, clock: FakeClock, uid: str) -> str:
 
 def test_one_player_alone_never_forms_a_match(lobby: Lobby, clock: FakeClock) -> None:
     join(lobby, clock, "A")
-    assert lobby.view("A", clock.now())["queue"] == {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 120_000, "hints": []}
+    alone = {"waiting": 1, "players": [{"nickname": "Ann", "ready": False, "you": True}], "open": False, "hints": []}
+    assert lobby.view("A", clock.now())["queue"] == alone
+    assert lobby.ready("A", True, clock.now())["queue"] == alone  # nobody to agree with yet: Ready does nothing
     for _ in range(11):
         clock.advance(10)
         assert drive(lobby, clock) == []
     assert state(lobby, clock, "A") == "queued"
 
 
-def test_the_second_player_starts_the_fill_window(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
-    join(lobby, clock, "A")
-    clock.advance(2)
-    join(lobby, clock, "B")
-    clock.advance(3)
-    join(lobby, clock, "C")
-    assert lobby.view("A", clock.now())["queue"] == {"waiting": 3, "fill_ends_in_ms": 7000, "timeout_in_ms": 115_000, "hints": []}
-    assert hub.last("A", "queue") == {"waiting": 3, "fill_ends_in_ms": 7000}
-    clock.advance(6.999)
+def test_a_match_forms_once_everyone_present_is_ready(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+    join(lobby, clock, "A", "B")
+    assert hub.last("A", "queue") == {"waiting": 2, "players": [{"nickname": "Ann", "ready": False, "you": True},
+                                                               {"nickname": "Ben", "ready": False, "you": False}], "open": True, "hints": []}
+    clock.advance(60)
+    assert drive(lobby, clock) == []  # no countdown: two players who haven't agreed don't start
+    agree(lobby, clock, "A")
+    assert table(lobby, clock, "B") == [("Ann", True, False), ("Ben", False, True)]
+    assert [p["ready"] for p in hub.last("B", "queue")["players"]] == [True, False]
     assert drive(lobby, clock) == []
-    clock.advance(0.001)
+    join(lobby, clock, "C")  # a third player has to agree too
+    agree(lobby, clock, "B")
+    assert drive(lobby, clock) == []
+    agree(lobby, clock, "C")
     [job] = lobby.tick(clock.now())
     assert list(lobby.rooms[job.match_id].players) == ["A", "B", "C"]
     assert {state(lobby, clock, u) for u in "ABC"} == {"forming"}
 
 
-def test_the_sixth_player_forms_at_once_and_the_rest_start_a_new_queue(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+def test_ready_can_be_taken_back(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+    join(lobby, clock, "A", "B")
+    agree(lobby, clock, "A")
+    sent = len(hub.sent)
+    agree(lobby, clock, "A")  # pressed twice: nothing changes, and nobody is told
+    assert len(hub.sent) == sent
+    assert lobby.ready("A", False, clock.now())["queue"]["players"][0] == {"nickname": "Ann", "ready": False, "you": True}
+    agree(lobby, clock, "B")
+    assert drive(lobby, clock) == []
+    assert lobby.ready("J", True, clock.now())["state"] == "idle"  # not in the lobby: the plain view
+
+
+def test_a_player_who_leaves_no_longer_holds_up_the_others(lobby: Lobby, clock: FakeClock) -> None:
+    join(lobby, clock, "A", "B", "C")
+    agree(lobby, clock, "A", "B")
+    assert drive(lobby, clock) == []
+    lobby.leave("C", clock.now())
+    [job] = drive(lobby, clock)
+    assert list(lobby.rooms[job.match_id].players) == ["A", "B"]
+
+
+def test_left_alone_a_player_has_to_agree_again(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+    streams = join(lobby, clock, "A", "B")
+    agree(lobby, clock, "A")
+    clock.advance(5)
+    lobby.leave("B", clock.now())
+    lobby.leave("B", clock.now())  # idempotent
+    assert drain(streams["B"])[-1] is None  # B's stream closes, without an event
+    assert state(lobby, clock, "B") == "idle"
+    assert hub.last("A", "queue") == {"waiting": 1, "players": [{"nickname": "Ann", "ready": False, "you": True}], "open": False, "hints": []}
+    join(lobby, clock, "C")  # A agreed to play with B, maybe long ago: C's Ready alone starts nothing
+    agree(lobby, clock, "C")
+    assert drive(lobby, clock) == []
+
+
+def test_six_play_and_the_rest_wait_for_the_next_match(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
     join(lobby, clock, *"ABCDEFGH")
-    [job] = lobby.tick(clock.now())  # the window still has 10 s to go
+    assert drive(lobby, clock) == []  # six are enough, but they have to agree as well
+    behind = lobby.view("G", clock.now())["queue"]
+    assert (behind["waiting"], behind["open"], [p["nickname"] for p in behind["players"]]) == (8, False, [NICKS[u] for u in "ABCDEF"])
+    agree(lobby, clock, "G")  # not at the table yet: does nothing
+    agree(lobby, clock, *"ABCDEF")
+    [job] = lobby.tick(clock.now())
     assert list(lobby.rooms[job.match_id].players) == list("ABCDEF")
-    assert lobby.view("G", clock.now())["queue"] == {"waiting": 2, "fill_ends_in_ms": 10_000, "timeout_in_ms": 120_000, "hints": []}
-    assert hub.last("H", "queue") == {"waiting": 2, "fill_ends_in_ms": 10_000}
-    lobby.leave("H", clock.now())
-    join(lobby, clock, "I")  # a 7th, alone in a new queue after the match formed
-    assert lobby.view("I", clock.now())["queue"]["waiting"] == 2
+    assert table(lobby, clock, "G") == [("Gus", False, True), ("Hal", False, False)]
+    assert hub.last("H", "queue")["open"] is True
+
+
+def test_a_free_place_goes_to_the_next_in_line(lobby: Lobby, clock: FakeClock) -> None:
+    join(lobby, clock, *"ABCDEFG")
+    agree(lobby, clock, *"BCDEF")
+    clock.advance(119)
+    lobby.leave("A", clock.now())
+    assert drive(lobby, clock) == []  # G has moved up, and hasn't agreed
+    assert table(lobby, clock, "G")[-1] == ("Gus", False, True)
+    clock.advance(119)
+    assert drive(lobby, clock) == [] and state(lobby, clock, "G") == "queued"  # G's two minutes began with the place
 
 
 def test_the_queue_timeout_fires_at_120_s(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
@@ -196,42 +260,49 @@ def test_the_queue_timeout_fires_at_120_s(lobby: Lobby, clock: FakeClock, hub: R
     assert drain(streams["A"])[-1] == ("queue_timeout", {}) and "queue_timeout" in TERMINAL
 
 
-def test_the_timeout_waits_while_a_fill_window_runs(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+def test_a_second_player_gives_the_first_two_new_minutes(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
     join(lobby, clock, "A")
     clock.advance(115)
     join(lobby, clock, "B")
-    clock.advance(5)  # A has waited 120 s, inside B's window
+    clock.advance(119.999)
     assert drive(lobby, clock) == []
     assert state(lobby, clock, "A") == "queued" and "queue_timeout" not in hub.events("A")
-    clock.advance(5)
+
+
+def test_a_silent_player_is_dropped_and_the_ready_ones_play(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+    join(lobby, clock, "A", "B", "C")
+    agree(lobby, clock, "A", "B")
+    clock.advance(119.999)
+    assert drive(lobby, clock) == []
+    clock.advance(0.001)
     [job] = drive(lobby, clock)
+    assert hub.events("C")[-1] == "queue_timeout" and state(lobby, clock, "C") == "idle"
     assert list(lobby.rooms[job.match_id].players) == ["A", "B"]
 
 
-def test_a_leave_that_drops_the_window_to_one_player_cancels_it(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
-    streams = join(lobby, clock, "A", "B")
-    clock.advance(5)
-    lobby.leave("B", clock.now())
-    lobby.leave("B", clock.now())  # idempotent
-    assert drain(streams["B"])[-1] is None  # B's stream closes, without an event
-    assert state(lobby, clock, "B") == "idle"
-    assert hub.last("A", "queue") == {"waiting": 1, "fill_ends_in_ms": None}
-    clock.advance(5)
-    assert drive(lobby, clock) == []
-    clock.advance(110)  # A's own timeout still counts from A's join
-    drive(lobby, clock)
-    assert hub.events("A")[-1] == "queue_timeout"
+def test_two_silent_tabs_do_not_keep_the_server_awake(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
+    join(lobby, clock, "A", "B")
+    clock.advance(1)
+    agree(lobby, clock, "A")
+    clock.advance(119)
+    drive(lobby, clock)  # B never answered
+    assert (hub.events("B")[-1], state(lobby, clock, "A")) == ("queue_timeout", "queued")
+    assert hub.last("A", "queue")["waiting"] == 1
+    clock.advance(120)
+    drive(lobby, clock)  # and nobody came for A
+    assert hub.events("A")[-1] == "queue_timeout" and lobby.queue == {}
 
 
-def test_a_timeout_tells_the_others_who_still_wait(lex: Lexicon, clock: FakeClock, hub: RecordingHub) -> None:
+def test_a_match_that_needs_three_opens_with_the_third(lex: Lexicon, clock: FakeClock, hub: RecordingHub) -> None:
     lobby = Lobby(lex, replace(SETTINGS, match_min_players=3), hub, random.Random(0))
     join(lobby, clock, "A")
     clock.advance(60)
-    join(lobby, clock, "B")  # two wait, but a match needs three: no window
+    join(lobby, clock, "B")  # two wait, but a match needs three: no Ready yet
+    assert hub.last("B", "queue")["open"] is False
     clock.advance(60)
     drive(lobby, clock)
     assert hub.events("A")[-1] == "queue_timeout"
-    assert hub.last("B", "queue") == {"waiting": 1, "fill_ends_in_ms": None}
+    assert hub.last("B", "queue")["waiting"] == 1
 
 
 def test_a_closed_stream_drops_the_player_after_10_s(lobby: Lobby, clock: FakeClock) -> None:
@@ -271,14 +342,14 @@ def test_no_free_match_slot_sends_server_busy(lobby: Lobby, clock: FakeClock, hu
     first = start(lobby, clock, "AB")
     start(lobby, clock, "CD")  # MATCH_MAX_ACTIVE = 2
     streams = join(lobby, clock, "E", "F")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "E", "F")
     assert drive(lobby, clock) == []
     assert drain(streams["E"])[-1] == ("server_busy", {}) and "server_busy" in TERMINAL
     assert state(lobby, clock, "E") == state(lobby, clock, "F") == "idle"
     clock.set(lobby.rooms[first].m.starts_at + timedelta(seconds=END))
     drive(lobby, clock)  # the first match ends; its save is still pending, but it no longer counts
     join(lobby, clock, "E", "F")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "E", "F")
     assert len(drive(lobby, clock)) == 1
 
 
@@ -298,7 +369,7 @@ def test_a_player_in_a_match_cannot_queue_until_it_ends(lobby: Lobby, clock: Fak
 
 def test_forming_publishes_nothing_until_the_board_is_picked(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
     join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     [job] = lobby.tick(clock.now())
     view = lobby.view("A", clock.now())
     assert view["state"] == "forming" and view["match"]["players"] == ["Ann", "Ben"]
@@ -321,7 +392,7 @@ def test_forming_publishes_nothing_until_the_board_is_picked(lobby: Lobby, clock
 
 def test_no_board_cancels_the_match(lobby: Lobby, clock: FakeClock) -> None:
     streams = join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     drive(lobby, clock, pick=LookupError)
     assert drain(streams["A"])[-1] == ("match_cancelled", {}) and "match_cancelled" in TERMINAL
     assert state(lobby, clock, "A") == state(lobby, clock, "B") == "idle"
@@ -330,7 +401,7 @@ def test_no_board_cancels_the_match(lobby: Lobby, clock: FakeClock) -> None:
 
 def test_a_player_who_leaves_during_the_countdown_is_still_in_the_results(lobby: Lobby, clock: FakeClock) -> None:
     join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     [job] = drive(lobby, clock)
     lobby.leave("A", clock.now())
     close_stream(lobby, "A", clock.now())
@@ -357,7 +428,7 @@ def test_the_warning_is_published_once(lobby: Lobby, clock: FakeClock, hub: Reco
 
 def test_one_tick_catches_up_from_the_countdown_to_the_end(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
     join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     drive(lobby, clock)
     hub.sent.clear()
     clock.advance(match.COUNTDOWN_S + END)
@@ -369,7 +440,7 @@ def test_one_tick_catches_up_from_the_countdown_to_the_end(lobby: Lobby, clock: 
 
 def test_catching_up_with_two_showcase_words_opens_the_vote_instead(lobby: Lobby, clock: FakeClock, hub: RecordingHub) -> None:
     join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     [job] = drive(lobby, clock)
     clock.advance(match.COUNTDOWN_S)  # play has started by the clock, before any tick says so
     lobby.showcase("A", job.match_id, board(lobby, job.match_id, "GEAR"), clock.now())
@@ -514,7 +585,7 @@ def test_ballot_refusals(lobby: Lobby, clock: FakeClock) -> None:
 
 def test_play_refusals(lobby: Lobby, clock: FakeClock) -> None:
     join(lobby, clock, "A", "B")
-    clock.advance(SETTINGS.match_fill_s)
+    agree(lobby, clock, "A", "B")
     [job] = lobby.tick(clock.now())
     match_id, two = job.match_id, [(0, 0), (1, 1)]
     assert refusal(lambda: lobby.submit("A", match_id, two, clock.now())) == (409, "match_not_running")  # forming
@@ -669,7 +740,7 @@ def test_run_plays_a_match_and_saves_it(lobby: Lobby, clock: FakeClock) -> None:
     streams = join(lobby, clock, "A", "B")
 
     async def scenario() -> None:
-        clock.advance(SETTINGS.match_fill_s)
+        agree(lobby, clock, "A", "B")
         found = await until(streams["A"], "match_found")
         clock.advance(match.COUNTDOWN_S)
         await until(streams["A"], "start")
@@ -687,7 +758,7 @@ def test_run_saves_a_vote_that_ended_just_before_stop(lobby: Lobby, clock: FakeC
     streams = join(lobby, clock, "A", "B")
 
     async def scenario() -> None:
-        clock.advance(SETTINGS.match_fill_s)
+        agree(lobby, clock, "A", "B")
         found = await until(streams["A"], "match_found")
         match_id = found["match_id"]
         clock.advance(match.COUNTDOWN_S)
@@ -713,7 +784,7 @@ def test_run_cancels_a_match_without_a_board(lobby: Lobby, clock: FakeClock, cap
     async def scenario() -> None:
         for _ in range(2):
             streams = join(lobby, clock, "A", "B")
-            clock.advance(SETTINGS.match_fill_s)
+            agree(lobby, clock, "A", "B")
             await until(streams["B"], "match_cancelled")
 
     with caplog.at_level(logging.ERROR, logger="trur"):
@@ -730,7 +801,7 @@ def test_run_logs_a_failed_save_and_keeps_the_results(lobby: Lobby, clock: FakeC
         raise sqlite3.OperationalError("disk I/O error")
 
     async def scenario() -> None:
-        clock.advance(SETTINGS.match_fill_s)
+        agree(lobby, clock, "A", "B")
         await until(streams["A"], "match_found")
         clock.advance(match.COUNTDOWN_S + END)
         await until(streams["A"], "end")
@@ -755,7 +826,7 @@ def test_run_survives_a_failing_tick(lobby: Lobby, clock: FakeClock, caplog: pyt
     streams = join(lobby, clock, "A", "B")
 
     async def scenario() -> None:
-        clock.advance(SETTINGS.match_fill_s)
+        agree(lobby, clock, "A", "B")
         await until(streams["A"], "match_found")
 
     with caplog.at_level(logging.ERROR, logger="trur"):

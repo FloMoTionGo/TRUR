@@ -44,6 +44,7 @@ export const api = {
   events: (events) => request("POST", "/api/events", { events }),
   // multiplayer (docs/multiplayer.md §6.4); the live updates come over js/stream.js
   matchQueue: (hints = []) => request("POST", "/api/match/queue", { hints }), // the opener's choice, or the forming match's
+  matchReady: (ready) => request("POST", "/api/match/queue/ready", { ready }), // agree to start, or take it back
   matchLeave: () => request("POST", "/api/match/queue/leave", {}),
   matchCurrent: () => request("GET", "/api/match/current"),
   matchSubmit: (id, tiles) => request("POST", `/api/match/${encodeURIComponent(id)}/submit`, { tiles }),

@@ -49,8 +49,7 @@ class Settings:
     plaus_found_ratio: float = 0.9
     match_min_players: int = 2  # multiplayer lobby (docs/multiplayer.md §6.7)
     match_max_players: int = 6
-    match_fill_s: float = 10.0  # fill window after the 2nd player joins
-    match_queue_timeout_s: float = 120.0
+    match_queue_timeout_s: float = 120.0  # waiting alone, or not pressing Ready
     match_stream_gone_s: float = 10.0  # queued: dropped after this without a stream; voting: counts as done
     match_max_active: int = 8  # forming, countdown, running or voting
     match_max_queue: int = 24

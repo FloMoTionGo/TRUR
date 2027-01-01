@@ -96,7 +96,16 @@ def match_view(state: str, **fields: object) -> dict:
 
 
 def queued(api: FakeApi) -> None:
-    api.match_view = {"state": "queued", "queue": {"waiting": 1, "fill_ends_in_ms": None, "timeout_in_ms": 110_000}, "match": None}
+    api.match_view = {"state": "queued", "match": None, "queue": {
+        "waiting": 1, "open": False, "hints": [], "players": [{"nickname": "Tester", "ready": False, "you": True}]}}
+
+
+def lobby_of_six(api: FakeApi) -> None:
+    """A full lobby with the longest names: some are ready, this player isn't yet."""
+    names = ["Wordsmith-of-Ulm", "Ana", "FloMo", "WWWWWWWWWWWWWWWW", "Bea", "Tester"]
+    api.match_view = {"state": "queued", "match": None, "queue": {
+        "waiting": 6, "open": True, "hints": ["counts", "starts"],
+        "players": [{"nickname": n, "ready": i % 2 == 0, "you": n == "Tester"} for i, n in enumerate(names)]}}
 
 
 def match_found(api: FakeApi) -> None:
@@ -209,6 +218,7 @@ STATES = {
     "boards": State(f'{SEL.format("boards-rows")} tr', setup=lambda api: setattr(api, "board", long_board(25)),
                     act=lambda page: page.locator(SEL.format("boards-open")).click()),
     "lobby-queue": State(SEL.format("lobby-cancel"), setup=queued),
+    "lobby-ready": State(f'{SEL.format("lobby-players")} li', setup=lobby_of_six),
     "lobby-found": State(f'{SEL.format("lobby-players")} li', setup=match_found),
     "match": State("#m-grid .tile", setup=running),
     "vote": State(f'{SEL.format("vote-cands")} li', setup=voting),

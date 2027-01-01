@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import islice
 from typing import Literal, NamedTuple
 
 from trur import hints, match
@@ -95,6 +96,9 @@ class Waiting:
     nickname: str
     sort_key: str  # nickname_key; orders tied places
     joined_at: datetime
+    since: datetime  # where this player's two minutes start: see Lobby._queue_changed
+    seated: bool = False  # among the first MATCH_MAX_PLAYERS, who play the next match
+    ready: bool = False  # agreed to start
 
 
 @dataclass
@@ -160,7 +164,7 @@ class Lobby:
         self.rng = rng  # candidate ids and ballot order
         self.queue: dict[str, Waiting] = {}  # in join order
         self.queue_hints = 0  # the hints of the match the queue is forming; set by whoever joins an empty queue
-        self.fill_ends_at: datetime | None = None  # set exactly while 2 or more wait
+        self.open = False  # enough players for a match are at the table, so they can press Ready
         self.rooms: dict[str, Room] = {}
         self.playing: dict[str, Room] = {}  # user_id → room, from forming until the end
         self._jobs: list[PickJob | SaveJob] = []  # returned by the next tick
@@ -183,7 +187,7 @@ class Lobby:
                 self.queue_hints = hint_mask
             elif hint_mask != self.queue_hints:
                 raise ApiError(409, "hints_differ", "A match is forming with other hints. Have a look and join, or wait.")
-            self.queue[user_id] = Waiting(nickname, sort_key, now)
+            self.queue[user_id] = Waiting(nickname, sort_key, joined_at=now, since=now)
             self._queue_changed(now)
         return self.view(user_id, now)
 
@@ -193,15 +197,43 @@ class Lobby:
             self.hub.close([user_id])
             self._queue_changed(now)
 
-    def _queue_changed(self, now: datetime) -> None:
-        if len(self.queue) < self.s.match_min_players:
-            self.fill_ends_at = None
-        elif self.fill_ends_at is None:
-            self.fill_ends_at = now + timedelta(seconds=self.s.match_fill_s)
-        self.hub.publish(self.queue, "queue", {"waiting": len(self.queue), "fill_ends_in_ms": self._fill_ms(now)})
+    def ready(self, user_id: str, on: bool, now: datetime) -> dict:
+        """Agree to start, or take it back. The match forms at the next tick once the whole table is ready.
 
-    def _fill_ms(self, now: datetime) -> int | None:
-        return None if self.fill_ends_at is None else ms_until(self.fill_ends_at, now)
+        Does nothing for a player who can't agree: alone, still in line behind a full table, or not queued.
+        """
+        w = self.queue.get(user_id)
+        if w is not None and self.open and w.seated and w.ready != on:
+            w.ready, w.since = on, now
+            self._queue_changed(now)
+        return self.view(user_id, now)
+
+    def _table(self) -> dict[str, Waiting]:
+        """Who plays the next match: the first MATCH_MAX_PLAYERS in the queue. The rest are in line behind them."""
+        return dict(islice(self.queue.items(), self.s.match_max_players))
+
+    def _queue_changed(self, now: datetime) -> None:
+        """Seat who moved up, open or close the table, and tell everyone who waits.
+
+        Nobody is hurried once a second player is here, but a forgotten tab must not hold the others up
+        or keep the server awake. So a player who isn't ready has MATCH_QUEUE_TIMEOUT_S, counted from
+        when they last could do something new: sit down, press Ready, or wait alone again.
+        """
+        table = self._table()
+        for w in table.values():
+            if not w.seated:
+                w.seated, w.since = True, now
+        if self.open != (len(table) >= self.s.match_min_players):
+            self.open = not self.open
+            for w in table.values():  # whoever is left alone agreed to a match that won't happen
+                w.ready, w.since = False, now
+        for uid in self.queue:
+            self.hub.publish([uid], "queue", self._queue_view(uid))
+
+    def _queue_view(self, user_id: str) -> dict:
+        players = [{"nickname": w.nickname, "ready": w.ready, "you": uid == user_id} for uid, w in self._table().items()]
+        return {"waiting": len(self.queue), "players": players, "open": self.open and self.queue[user_id].seated,
+                "hints": hints.from_mask(self.queue_hints)}
 
     def _gone(self, user_id: str, since: datetime, now: datetime) -> bool:
         """No open stream for MATCH_STREAM_GONE_S, counted from `since` at the earliest."""
@@ -212,24 +244,19 @@ class Lobby:
 
     def _tick_queue(self, now: datetime) -> None:
         gone = [uid for uid, w in self.queue.items() if self._gone(uid, w.joined_at, now)]
-        changed = bool(gone)
-        for uid in gone:
+        limit = timedelta(seconds=self.s.match_queue_timeout_s)
+        late = [uid for uid, w in self._table().items() if uid not in gone and not w.ready and now - w.since >= limit]
+        for uid in gone + late:
             del self.queue[uid]
-        if changed:
+        self.hub.publish(late, "queue_timeout", {})
+        if gone or late:
             self._queue_changed(now)
-        while len(self.queue) >= self.s.match_max_players or (self.fill_ends_at is not None and now >= self.fill_ends_at):
-            group = list(self.queue)[: self.s.match_max_players]
-            self._form({uid: self.queue.pop(uid) for uid in group})
-            self.fill_ends_at = None  # whoever is left starts a new window
-            self._queue_changed(now)
-        if self.fill_ends_at is None:  # the timeout isn't checked while a window runs
-            limit = timedelta(seconds=self.s.match_queue_timeout_s)
-            timed_out = [uid for uid, w in self.queue.items() if now - w.joined_at >= limit]
-            if timed_out:
-                for uid in timed_out:
-                    del self.queue[uid]
-                self.hub.publish(timed_out, "queue_timeout", {})
-                self._queue_changed(now)
+        table = self._table()
+        if self.open and all(w.ready for w in table.values()):
+            for uid in table:
+                del self.queue[uid]
+            self._form(table)
+            self._queue_changed(now)  # whoever was in line sits down, and agrees for themselves
 
     def _form(self, group: dict[str, Waiting]) -> None:
         if sum(r.state != "ended" for r in self.rooms.values()) >= self.s.match_max_active:
@@ -245,12 +272,8 @@ class Lobby:
 
     def view(self, user_id: str, now: datetime) -> dict:
         """The MatchView: only the caller's own words, showcase word and ballot; never a score."""
-        w = self.queue.get(user_id)
-        if w is not None:
-            timeout = w.joined_at + timedelta(seconds=self.s.match_queue_timeout_s)
-            queue = {"waiting": len(self.queue), "fill_ends_in_ms": self._fill_ms(now), "timeout_in_ms": ms_until(timeout, now),
-                     "hints": hints.from_mask(self.queue_hints)}
-            return {"state": "queued", "queue": queue, "forming": None, "match": None}
+        if user_id in self.queue:
+            return {"state": "queued", "queue": self._queue_view(user_id), "forming": None, "match": None}
         room = self.playing.get(user_id)
         if room is None:
             # what a player would join: shown before they do, so entering is agreeing to its hints

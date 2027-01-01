@@ -29,7 +29,7 @@ Each player can also set one **showcase word**: any string of tiles, not checked
 | Hint popup | When another player's word is accepted, everyone else sees **"FloMo found a 6-letter word"** |
 | Multipliers | **Visible live on every tile**, as a percentage. That's the strategy, even though it shows which tiles others used |
 | Scores | **Hidden in the game until the end**, including your own. You see your own words, without points. A modified browser could work them out from the live updates; that's accepted ([§7](#7-security) M2) |
-| Joining | **Public quick-match queue.** A match starts when enough players are waiting ([§4](#4-quick-match-and-match-states)) |
+| Joining | **Public quick-match queue.** A match starts when at least two players are there and everyone has pressed Ready ([§4](#4-quick-match-and-match-states)) |
 | Server full | **Refused at once** with "Server busy, try again later". Nobody waits for a slot |
 | Results | **Stay viewable** through a results link. A snapshot is stored with each match, and only the match's own players can open it |
 | Rankings | **None for now.** No board means no plausibility check or flagging for matches |
@@ -51,7 +51,7 @@ Each player can also set one **showcase word**: any string of tiles, not checked
                                           3-min timer starts                       showcase words and all words shown
 ```
 
-1. **Queue.** The player presses **Multiplayer** and waits ([§4](#4-quick-match-and-match-states)).
+1. **Queue.** The player presses **Multiplayer**, waits for others and presses **Ready** ([§4](#4-quick-match-and-match-states)).
 2. **Match found.** Everyone sees the nicknames in the match. From now on the players are fixed.
 3. **Countdown 3-2-1.** The grid is **not sent yet**, so nobody gets a head start.
 4. **Play, 3 minutes.** The words and the grid arrive with "GO". The server's clock decides when the match ends.

@@ -16,6 +16,9 @@ const copy = byTestId("friends-copy");
 
 let reload = () => {};
 
+export const codeText = (code) => `${code.slice(0, 3)}-${code.slice(3)}`; // as it is read out
+export const focusCode = () => codeInput.focus(); // for a player who came to join
+
 function fail(err) {
   error.textContent = err instanceof ApiError && err.code === "rate_limited"
     ? "Too many tries. Please wait an hour and try again."
@@ -52,7 +55,7 @@ export function renderFriends(data, message) {
     error.hidden = true;
   }
   if (!group) return;
-  byTestId("friends-code-shown").textContent = `${group.code.slice(0, 3)}-${group.code.slice(3)}`;
+  byTestId("friends-code-shown").textContent = codeText(group.code);
   byTestId("friends-size").textContent = `${group.members.length} of ${group.max_members} players`;
   rows.replaceChildren(...group.members.map((m) => {
     const tr = document.createElement("tr");

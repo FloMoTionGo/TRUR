@@ -20,6 +20,7 @@
       <img src="img/logo-compact.svg" alt="">
       <span class="wordmark" role="img" aria-label="TRUR"><span>T</span><span>R</span><span>U</span><span>R</span></span>
     </button>
+    <h1 class="bar-title welcome-title" id="welcome-title" data-testid="welcome-title" data-welcome-only hidden>Welcome</h1>
     <h1 class="bar-title" data-answers-only hidden>Past answers</h1>
     <h1 class="bar-title" data-boards-only hidden>Leaderboards</h1>
     <h1 class="bar-title" data-guide-only hidden>Help</h1>
@@ -97,38 +98,50 @@
     <p class="privacy" data-testid="privacy">Your browser keeps a cookie so you stay the same player. Your moves are logged to run the game and kept 90 days. Your IP address is never stored. A recovery code, if you make one, lets anyone who has it and your nickname play as you; it is stored only in scrambled form. To have your nickname and games deleted, ask the game’s owner.</p>
   </section>
 
-  <!-- where a visit starts (js/welcome.js); the logo in the header leads back here -->
+  <!-- where a visit starts (js/welcome.js); the logo in the header leads back here. Each way to play is a block
+       filled with what it is about; js/welcome.js draws the days and the friends -->
   <section class="screen" id="screen-welcome" aria-labelledby="welcome-title" hidden>
     <div class="welcome-main">
-      <div class="welcome-top">
-        <div class="logo-full help-grid" aria-hidden="true">
-          <span></span><span class="head">T</span><span class="head">U</span>
-          <span class="head">R</span><span class="logo-tile on">TR</span><span class="logo-tile">UR</span>
-          <span class="head">R</span><span class="logo-tile">TR</span><span class="logo-tile on">UR</span>
-        </div>
-        <div>
-          <h1 class="welcome-title" id="welcome-title" data-testid="welcome-title">Welcome</h1>
-          <p class="welcome-sub">Spell words from pairs of letters.</p>
-        </div>
-      </div>
       <div class="welcome-play" role="group" aria-label="Play">
-        <button type="button" class="welcome-go welcome-first" data-testid="welcome-daily">
-          <span class="welcome-tile" aria-hidden="true">DA</span>
-          <span class="welcome-text"><strong>Daily</strong> <span data-testid="welcome-daily-note">One grid a day, for everyone</span></span>
+        <button type="button" class="welcome-go welcome-orange" data-testid="welcome-daily">
+          <span class="welcome-head"><strong>Daily</strong> <span data-testid="welcome-daily-note">One grid a day, for everyone</span></span>
+          <span class="welcome-body">
+            <span class="welcome-record">
+              <span class="welcome-streak" data-testid="welcome-streak"></span>
+              <span class="welcome-legend" aria-hidden="true"><span data-day="won"></span>won<span data-day="played"></span>played</span>
+              <span class="welcome-days" data-testid="welcome-days" aria-hidden="true"></span>
+            </span>
+          </span>
+        </button>
+        <button type="button" class="welcome-go" data-testid="welcome-friends">
+          <span class="welcome-head"><strong>Friends</strong> <span data-testid="welcome-friends-note">Compare your daily with friends</span></span>
+          <span class="welcome-body"><span class="welcome-group" data-testid="welcome-group"></span></span>
         </button>
         <button type="button" class="welcome-go" data-testid="welcome-free">
-          <span class="welcome-tile" aria-hidden="true">FR</span>
-          <span class="welcome-text"><strong>Free</strong> <span data-testid="welcome-free-note">A new pair of words each game</span></span>
+          <span class="welcome-head"><strong>Free</strong> <span data-testid="welcome-free-note">A new pair of words each game</span></span>
+          <span class="welcome-body" aria-hidden="true">
+            <span class="welcome-pairs"><span data-on="true">FR</span><span>ME</span><span>GA</span><span data-on="true">EE</span></span>
+          </span>
         </button>
-        <button type="button" class="welcome-go" data-testid="welcome-match">
-          <span class="welcome-tile" aria-hidden="true">MU</span>
-          <span class="welcome-text"><strong>Multiplayer</strong> <span>2–6 players, 3 minutes, one grid</span></span>
+        <button type="button" class="welcome-go welcome-orange" data-testid="welcome-match">
+          <span class="welcome-head"><strong>Multiplayer</strong> <span>2–6 players, 3 minutes, one grid</span></span>
+          <span class="welcome-body" aria-hidden="true">
+            <span class="welcome-round">
+              <span class="welcome-time">3:00</span>
+              <span class="welcome-people">
+                <span data-on="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+                <span data-on="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+                <span><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+                <span><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+                <span><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+                <span><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="7.5" r="4.5"/><path d="M3 21c0-5 4-7.5 9-7.5s9 2.5 9 7.5z"/></svg></span>
+              </span>
+            </span>
+          </span>
         </button>
       </div>
       <div class="welcome-more" role="group" aria-label="More">
-        <button type="button" class="welcome-go welcome-past" data-testid="welcome-past">
-          <span class="welcome-text"><strong>Past answers</strong> <span>Yesterday’s daily words, and earlier</span></span>
-        </button>
+        <button type="button" class="button" data-testid="welcome-past">Past answers</button>
         <button type="button" class="button" data-testid="welcome-settings" aria-haspopup="dialog">Settings</button>
         <button type="button" class="button" data-testid="welcome-guide">Help</button>
       </div>

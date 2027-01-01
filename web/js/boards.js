@@ -192,9 +192,9 @@ const addMonths = (ym, n) => {
 };
 const monthLabel = (ym) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 
-// Opens on this month's free-play board.
-export async function showBoards(back, backLabel) {
-  Object.assign(board, { tab: "free", month: null, day: null, lastMonth: null, lastDay: null });
+// Opens on this month's free-play board, or on the given tab.
+export async function showBoards(back, backLabel, tab = "free") {
+  Object.assign(board, { tab, month: null, day: null, lastMonth: null, lastDay: null });
   if (board.me === null) {
     try {
       board.me = (await api.me()).nickname;

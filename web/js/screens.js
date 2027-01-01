@@ -20,6 +20,7 @@ export function showScreen(name) {
   for (const el of document.querySelectorAll("[data-match-only]")) el.hidden = name !== "match" && name !== "vote";
   for (const el of document.querySelectorAll("[data-modes-only]")) el.hidden = !MODE_SCREENS.has(name);
   for (const el of document.querySelectorAll("[data-play-only]")) el.hidden = !PLAY_SCREENS.has(name);
+  for (const el of document.querySelectorAll("[data-welcome-only]")) el.hidden = name !== "welcome";
   for (const el of document.querySelectorAll("[data-answers-only]")) el.hidden = name !== "answers";
   for (const el of document.querySelectorAll("[data-boards-only]")) el.hidden = name !== "boards";
   for (const el of document.querySelectorAll("[data-guide-only]")) el.hidden = name !== "guide";

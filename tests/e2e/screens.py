@@ -73,6 +73,12 @@ def friends(api: FakeApi) -> None:
                  "members": [{"rank": r, "nickname": n, "today": t, "days_won": d, "you": n == "Tester"} for r, n, t, d in members]}
 
 
+def regular(api: FakeApi) -> None:
+    """A player who comes often: six days in a row, a few gaps before that, and a group of four."""
+    api.past = {back: back % 3 != 1 for back in range(1, 27) if back not in (7, 12, 19, 20)}
+    friends(api)
+
+
 def unplayed(api: FakeApi) -> None:
     """Past answers for a day the player has no game on: the choice to play it comes first (L6)."""
     answers(api)
@@ -195,6 +201,7 @@ def on_welcome(testid: str) -> Callable[[Page], None]:
 
 STATES = {
     "welcome": State(SEL.format("welcome-daily"), welcome=True),
+    "welcome-full": State(f'{SEL.format("welcome-group")} [data-you="true"]', setup=regular, welcome=True),
     "guide": State(SEL.format("guide"), act=on_welcome("welcome-guide"), welcome=True),
     "settings": State(SEL.format("settings-close"), act=on_welcome("welcome-settings"), welcome=True),
     "nickname": State("#nick", setup=lambda api: setattr(api, "nickname", None)),

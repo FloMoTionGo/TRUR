@@ -37,7 +37,7 @@ The full rules are in [plan.md: Game rules](docs/plan.md#game-rules).
 
 ## Modes
 
-A visit starts on the welcome screen, which leads to the three modes, the past answers, the settings and the help. The logo in the header leads back to it.
+A visit starts on the welcome screen, which leads to the three modes, the friends board, the past answers, the settings and the help. The logo in the header leads back to it.
 
 | Mode | What it is |
 | --- | --- |

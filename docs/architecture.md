@@ -49,7 +49,7 @@ TRUR/
 │  ├─ index.html           single page, no inline script/style (CSP)
 │  ├─ css/app.css          tokens + layout from the approved Claude Design
 │  ├─ js/main.js           ES-module entry: boot, /api/users/me, the nickname prompt, the mode switch
-│  ├─ js/welcome.js        the welcome screen: daily, free, multiplayer, past answers, settings, help; the logo leads back to it
+│  ├─ js/welcome.js        the welcome screen: daily (with the last weeks), friends (today's scores), free, multiplayer, past answers, settings, help; the logo leads back to it
 │  ├─ js/settings.js       light/dark/system, and the settings <dialog>, which borrows "Save my player" from the You tab
 │  ├─ js/api.js            fetch wrapper (JSON, same-origin, parses the error envelope)
 │  ├─ js/game.js           selection/undo/clear, submit, reject animation (textContent only)
